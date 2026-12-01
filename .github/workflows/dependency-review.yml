@@ -83,8 +83,7 @@ on:
     inputs:
       ci-workflow:
         description: >
-          Name of the CI workflow that uploads the dependency-report artifact, for reviews started
-          by a comment.
+          Name of the CI workflow whose results a review started by a comment reads.
         type: string
         default: CI
       model:
@@ -116,6 +115,7 @@ jobs:
       head-ref: ${{ steps.decide.outputs.head-ref }}
       base-sha: ${{ steps.decide.outputs.base-sha }}
       ci-run-id: ${{ steps.decide.outputs.ci-run-id }}
+      same-run: ${{ steps.decide.outputs.same-run }}
       fingerprint: ${{ steps.decide.outputs.fingerprint }}
       request: ${{ steps.decide.outputs.request }}
       author: ${{ steps.decide.outputs.author }}
@@ -205,7 +205,11 @@ jobs:
             if (!isRenovate(pr.user) && !(await isAuthorized(pr.user))) return skip(`${pr.user.login}, who opened #${number}, isn't authorized`);
             if (!isTrustedBot(requester) && !(await isAuthorized(requester))) return skip(`${requester.login} isn't authorized`);
 
-            if (!ciRunId) {
+            // After CI, the report comes from this run. A run with secrets never takes an artifact
+            // from another run, which a pull request's code produced (artifact poisoning), so on a
+            // comment the review writes the report itself, and only reads CI's results.
+            const sameRun = Boolean(ciRunId);
+            if (!sameRun) {
               const { data } = await github.rest.actions.listWorkflowRunsForRepo({
                 owner, repo, head_sha: pr.head.sha, event: 'pull_request', per_page: 50,
               });
@@ -215,10 +219,6 @@ jobs:
             } else if (context.payload.pull_request.head.sha !== pr.head.sha) {
               return skip(`#${number} has new commits since this run started`);
             }
-            const { data: artifacts } = await github.rest.actions.listWorkflowRunArtifacts({
-              owner, repo, run_id: ciRunId, name: 'dependency-report',
-            });
-            if (!artifacts.artifacts.length) return skip(`CI left no dependency report for ${pr.head.sha} yet; the repo may not lock dependencies`);
 
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: number, per_page: 100 });
             const dependencyFiles = files.filter((file) =>
@@ -241,6 +241,7 @@ jobs:
             core.setOutput('head-ref', pr.head.ref);
             core.setOutput('base-sha', pr.base.sha);
             core.setOutput('ci-run-id', String(ciRunId));
+            core.setOutput('same-run', String(sameRun));
             core.setOutput('fingerprint', fingerprint);
             core.setOutput('request', request);
             core.setOutput('author', pr.user.login);
@@ -294,12 +295,18 @@ jobs:
           done
 
       - name: Download the dependency report
+        if: needs.gate.outputs.same-run == 'true'
         uses: actions/download-artifact@v8
         with:
           name: dependency-report
-          run-id: ${{ needs.gate.outputs.ci-run-id }}
-          github-token: ${{ github.token }}
           path: .dependency-review/report
+
+      - name: Write the dependency report
+        if: needs.gate.outputs.same-run != 'true'
+        uses: embarrasdf/devops/actions/dependency-report@main
+        with:
+          base: ${{ needs.gate.outputs.base-sha }}
+          output: .dependency-review/report
 
       - name: Describe the pull request
         uses: actions/github-script@v8

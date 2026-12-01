@@ -1,0 +1,38 @@
+name: Dependency report
+description: >
+  Writes the dependency-locks report (report.json and report.md, from ../dependency-locks/report.py)
+  of what moved in the Gradle lockfiles between a base commit and the checkout. Needs only git and
+  Python, not Gradle, so it runs no code from the checkout: workflows with secrets use it to
+  report on a pull request themselves, instead of trusting another run's artifact. Leaves out
+  dependencyInsight, which needs Gradle.
+
+inputs:
+  base:
+    description: Commit to compare with, such as the pull request's merge base.
+    required: true
+  path:
+    description: The checkout to report on.
+    default: '.'
+  output:
+    description: Directory to write the report to.
+    required: true
+
+outputs:
+  count:
+    description: Number of modules whose locked versions changed.
+    value: ${{ steps.report.outputs.count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Write the report
+      id: report
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        CHECKOUT: ${{ inputs.path }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        base="$(git -C "$CHECKOUT" merge-base "$BASE" HEAD)"
+        count="$(python3 -I "$GITHUB_ACTION_PATH/../dependency-locks/report.py" "$CHECKOUT" "$base" "$OUTPUT")"
+        echo "count=$count" >> "$GITHUB_OUTPUT"

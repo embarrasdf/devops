@@ -58,6 +58,13 @@ and only when whoever started it is authorized: on an organization's repo, an
 active member with write access; on a personal repo, its owner. The header of
 the workflow has the details.
 
+A review never takes another run's artifacts: they can come from a pull
+request's code, and the review runs with credentials. After CI it reads the
+report from its own run; on a comment it writes the report itself with
+[`actions/dependency-report`](actions/dependency-report), which needs only git.
+embarrasdf/harness's `github-workflows` skill and hook hold every workflow to
+that rule.
+
 What Claude can do is limited at each step:
 
 - It authenticates to Anthropic with workload identity federation, so no
@@ -211,6 +218,7 @@ actions/screenshot-tests/   verifies Paparazzi screenshots and commits new ones
 actions/commit/             commits from CI jobs, rebasing onto concurrent pushes
 actions/dependency-locks/   keeps Gradle lockfiles current and reports what moved
   report.py
+actions/dependency-report/  the same report without Gradle, for runs with secrets
 actions/workspace-image/    builds and pushes a workspace image
   Dockerfile, warm.sh
 actions/clone-repos/        clones a workspace list side by side
