@@ -63,12 +63,20 @@ What Claude can do is limited at each step:
 - It authenticates to Anthropic with workload identity federation, so no
   Anthropic credential is stored in GitHub, and only this workflow, run from
   devops's `main` for an embarrasdf repo, can get a token.
-- Its GitHub token is read-only, and it runs no build, so code from a pull
-  request or a new dependency never runs next to it.
+- It runs no build, so code from a pull request or a new dependency never
+  runs next to it, and it can't push.
 - The guardrails in embarrasdf/harness's `dependency-review-ci` plugin limit
   what it may edit to code under `src/`, and the publish job checks its
   changes against them again before committing. A separate job without
-  Claude commits and comments.
+  Claude commits and posts the summary comment.
+- Its GitHub token is the workflow's, with `pull-requests: write`, for
+  inline comments, a review, `deps: ` labels and the description of pull
+  requests a person opened. The same guardrails limit it to the pull request
+  under review: no merging, closing or retargeting, and no edits to
+  Renovate's title and description. To let it approve, turn on "Allow GitHub
+  Actions to create and approve pull requests" for the organization or repo.
+  Its approvals then count like anyone's, so leave that off if you want every
+  merge to have your review.
 - embarrassdf-bot has no Workflows permission, so its token can't change
   `.github/workflows/`.
 
