@@ -49,28 +49,65 @@ resolve higher, and uploads the `dependency-report` artifact.
 [`dependency-review.yml`](.github/workflows/dependency-review.yml) then has
 Claude review the changes with the `dependency-review` skill from
 embarrasdf/harness: release notes for every version in range, the code they
-affect, and a recommendation, in one comment. It runs after CI, when someone
-comments `/dependency-review`, or by hand. Only same-repo pull requests by
-Renovate or an authorized person are reviewed, and only when whoever started it
-is authorized: on an organization's repo, an active member with write access;
-on a personal repo, its owner. The header of the workflow has the details.
+affect, and a recommendation, in one comment. Where the bump needs code
+changes, Claude makes them, and they're committed to the pull request branch,
+where CI builds and tests them. It runs in a job after CI on pull requests from
+the repo, and when someone comments `/dependency-review`, optionally with a
+request. Only pull requests by Renovate or an authorized person are reviewed,
+and only when whoever started it is authorized: on an organization's repo, an
+active member with write access; on a personal repo, its owner. The header of
+the workflow has the details.
+
+What Claude can do is limited at each step:
+
+- It authenticates to Anthropic with workload identity federation, so no
+  Anthropic credential is stored in GitHub, and only this workflow, run from
+  devops's `main` for an embarrasdf repo, can get a token.
+- Its GitHub token is read-only, and it runs no build, so code from a pull
+  request or a new dependency never runs next to it.
+- The guardrails in embarrasdf/harness's `dependency-review-ci` plugin limit
+  what it may edit to code under `src/`, and the publish job checks its
+  changes against them again before committing. A separate job without
+  Claude commits and comments.
+- embarrassdf-bot has no Workflows permission, so its token can't change
+  `.github/workflows/`.
 
 Setup, once per owner:
 
 1. Create the embarrassdf-bot GitHub App with repository permissions Contents
    (read and write), Pull requests (read and write) and Metadata (read), and
-   organization permission Members (read). Install it on the repos, including
-   embarrasdf/harness.
+   organization permission Members (read). Leave Workflows off. Install it on
+   the repos, including embarrasdf/harness.
 2. Add its client ID as the `EMBARRASSDF_BOT_CLIENT_ID` variable, and its
-   private key and a token from `claude setup-token` as the
-   `EMBARRASSDF_BOT_PRIVATE_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` secrets. Use organization secrets limited to the
-   repos that use them, or repository secrets on a personal account.
-3. In each repo, pass `embarrassdf-bot-private-key` to `ci.yml` and add the
-   caller from the header of `dependency-review.yml`.
+   private key as the `EMBARRASSDF_BOT_PRIVATE_KEY` secret: organization ones
+   limited to the repos that use them, or repository ones on a personal
+   account.
+3. In the [Claude Console](https://platform.claude.com/settings/workload-identity-federation),
+   set up workload identity federation for GitHub Actions: a workspace for the
+   reviews, with a spend limit, and a service account in it. Add a federation
+   rule with the issuer `https://token.actions.githubusercontent.com` that
+   matches:
+   - subject prefix `repo:embarrasdf/*`;
+   - claim `repository_owner_id` `291523596` (embarrasdf's ID, which a renamed
+     or new organization can't take over);
+   - claim `job_workflow_ref`
+     `embarrasdf/devops/.github/workflows/dependency-review.yml@refs/heads/main`,
+     so other workflows in the repos, and other owners calling this public
+     workflow, get nothing.
 
-Any workflow in a repo that can read these secrets can use them, including one
-on a branch. Before anyone else gets write access to such a repo, move the
-secrets to an environment limited to the default branch, used only by
+   Give it the `workspace:inference` scope if the reviews work with it, else
+   `workspace:developer`. Add the rule's and the organization's IDs as the
+   `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID` variables,
+   and `ANTHROPIC_WORKSPACE_ID` if the rule doesn't name one workspace. Reviews
+   are billed to that workspace through the API, not to a Claude subscription.
+4. In each repo, pass `embarrassdf-bot-private-key` to `ci.yml`, add the
+   review job after it, and the comment workflow, both from the header of
+   `dependency-review.yml`. The callers need the `actions: read` and
+   `id-token: write` permissions.
+
+Any workflow in a repo that can read the App's key can use it, including one on
+a branch. Before anyone else gets write access to such a repo, move the key to
+an environment limited to the default branch, used only by
 `dependency-review.yml`'s jobs, and require code owner review of `.github/`.
 
 ## Build images

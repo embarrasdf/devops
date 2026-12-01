@@ -32,6 +32,11 @@ outputs:
   committed:
     description: "'true' when lockfiles were committed, and a new CI run will follow."
     value: ${{ steps.commit.outputs.committed }}
+  changes:
+    description: >
+      Number of modules whose locked versions changed against the base branch, when the report
+      was written (on a pull request with current lockfiles). Empty otherwise.
+    value: ${{ steps.report.outputs.count }}
 
 runs:
   using: composite

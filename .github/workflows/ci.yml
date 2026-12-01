@@ -33,7 +33,9 @@
 # is the EMBARRASSDF_BOT_CLIENT_ID variable, and its key is passed as the
 # embarrassdf-bot-private-key secret. Elsewhere, or without the App, a change fails the job.
 # When the locks are current, the job reports what moved against the base branch in a comment and
-# in the dependency-report artifact, which the dependency review reads.
+# in the dependency-report artifact, and the dependency-changes output says how many modules moved.
+# A repo has Claude review them with a job after this one that calls dependency-review.yml; that
+# workflow's header shows the job.
 
 name: CI
 
@@ -78,6 +80,15 @@ on:
       embarrassdf-bot-private-key:
         description: Private key of the embarrassdf-bot GitHub App, which commits lockfiles.
         required: false
+    outputs:
+      dependency-changes:
+        description: >
+          Number of modules whose locked versions changed against the base branch, on a pull
+          request whose lockfiles are current. Empty otherwise.
+        value: ${{ jobs.dependency-locks.outputs.changes }}
+      dependency-locks-committed:
+        description: "'true' when lockfiles were committed, so a new CI run follows."
+        value: ${{ jobs.dependency-locks.outputs.committed }}
 
 jobs:
   test:
@@ -200,6 +211,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      committed: ${{ steps.locks.outputs.committed }}
+      changes: ${{ steps.locks.outputs.changes }}
     env:
       # Secrets can't be read in a step's if, so this says whether the caller passed the key.
       HAS_BOT_KEY: ${{ secrets.embarrassdf-bot-private-key != '' }}
@@ -226,6 +240,7 @@ jobs:
           add-job-summary-as-pr-comment: 'never'
 
       - name: Check the dependency locks
+        id: locks
         uses: embarrasdf/devops/actions/dependency-locks@main
         with:
           token: ${{ steps.bot.outputs.token }}
