@@ -49,6 +49,17 @@ if [ -f /etc/ssl/certs/java/cacerts ]; then
   ln -sf /etc/ssl/certs/java/cacerts /opt/jdk/lib/security/cacerts
 fi
 
+# Software OpenGL (Mesa llvmpipe) for `android apksim`, which runs an app
+# headlessly. Without libEGL it falls back to a renderer that silently skips
+# RenderEffects and shaders. Installed here, not in the image: only the folders
+# above are copied out of it.
+log "OpenGL libraries"
+if ! { apt-get update -q \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+      libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri libgbm1; }; then
+  log "warning: couldn't install the OpenGL libraries; apksim won't render shaders"
+fi
+
 # Fetch Paparazzi golden images from LFS on every clone.
 git lfs install --system --skip-repo || true
 
