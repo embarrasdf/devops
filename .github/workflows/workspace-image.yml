@@ -22,9 +22,9 @@
 #
 # claude-marketplaces lists Claude Code plugin marketplace repos to bake in,
 # cloned with the same credentials, in a layer on top of the workspace image at
-# /opt/claude-marketplaces. Cloud sessions enable all their plugins at user
-# level (see cloud/setup.sh), so a marketplace change reaches sessions when this
-# image is rebuilt.
+# /opt/claude-marketplaces. Claude Code sessions enable all their plugins at
+# user level (see cloud/claude.sh), so a marketplace change reaches sessions
+# when this image is rebuilt.
 
 name: Workspace image
 
