@@ -31,6 +31,8 @@
 # com.embarrasdf.gradle.plugin.settings plugin has. To fix it, run ./gradlew embarrasdfSyncGradle and
 # commit. The job doesn't commit the fix itself: a commit pushed with the workflow's own token
 # starts no new CI run, so the tests would pass without having run with the new configuration.
+# The job also fails if the daemon JVM criteria ask for a different JDK major version than
+# toolchain/versions.env, since Gradle would download another JDK to run on.
 
 name: CI
 
@@ -197,6 +199,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Set up the build
+        id: setup
         uses: embarrasdf/devops/actions/gradle-setup@main
 
       - name: Check the shared Gradle configuration
@@ -205,3 +208,15 @@ jobs:
         run: |
           read -ra args <<< "$GRADLE_ARGS"
           ./gradlew embarrasdfSyncGradleCheck "${args[@]}"
+
+      - name: Check that the daemon JVM matches the toolchain
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          JDK: ${{ steps.setup.outputs.java-version }}
+        run: |
+          file=gradle/gradle-daemon-jvm.properties
+          version="$(sed -n 's/^toolchainVersion=//p' "$file" 2>/dev/null || true)"
+          if [ "$version" != "$JDK" ]; then
+            echo "::error::$file asks for JDK ${version:-(none)}, but toolchain/versions.env in embarrasdf/devops has JDK $JDK. Update updateDaemonJvm in gradle-plugins and release it, then run ./gradlew embarrasdfSyncGradle here."
+            exit 1
+          fi
