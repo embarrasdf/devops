@@ -78,32 +78,47 @@ image has grown, run a build with `fresh: true`, which starts from empty
 caches and compiles every repo from scratch. The caller passes it through,
 for example from a `workflow_dispatch` input.
 
-Cloud sessions also record how setup went: see
-`/var/log/cloud-setup.status` and `/var/log/cloud-setup.log` (described in the
-header of `cloud/setup.sh`).
+Cloud sessions also record how setup went: see `/var/log/cloud-setup.status`
+and `/var/log/cloud-setup.log` (or `~/.cloud-setup.{status,log}` when running
+non-root; described in the header of `cloud/setup.sh`).
 
 The repo is public, so any repo can use its workflows and actions.
 
-## Cloud sessions (Claude Code on the web)
+## Cloud sessions
 
-Sessions can't boot from a custom image, so [`cloud/setup.sh`](cloud/setup.sh)
-pulls workspace images and copies their contents onto the session VM; the
-environment then snapshots the result for later sessions. A cloud environment's
-own setup script sets `WORKSPACES` and runs it, so the same installer serves any
-workspace. The header of `cloud/setup.sh` covers the registry token.
+[`cloud/setup.sh`](cloud/setup.sh) is the agent-agnostic default for setting up
+a cloud session VM (as either root or a non-root user), in two modes:
 
-Workspace images can also carry Claude Code plugin marketplaces, such as
-`embarrasdf/harness`, through the `claude-marketplaces` input of
-`workspace-image.yml`, in a layer only workspace images get. `cloud/setup.sh`
-enables all their plugins in Claude Code's user settings, so they apply in
-every session, including one with several repos, where no repo's own
-`.claude/` is read. A marketplace change reaches sessions when the workspace
-image is rebuilt. Claude Code specifics stay in `cloud/setup.sh`, out of the
-toolchain.
+- **Workspace-image mode (`WORKSPACES` set):** pulls workspace images (requiring
+  `GHCR_TOKEN`, falling back to `kmp-toolchain` if none can be pulled), extracts
+  and runs [`toolchain/session/apply.sh`](toolchain/session/apply.sh) to install
+  the JDK, Android SDK, `git-lfs` and warm Gradle/Kotlin caches, writes the
+  shell profile (including `JAVA_TOOL_OPTIONS` truststore and `CHROME_BIN`
+  detection) + `~/.bashrc` sourcing, and prunes Docker images unless
+  `PRUNE_DOCKER=0`.
+- **Lightweight mode (`WORKSPACES` unset):** needs no Docker or `GHCR_TOKEN`.
+  Reads [`toolchain/versions.env`](toolchain/versions.env), ensures `git-lfs`
+  and any missing Android SDK packages are installed via the `android` CLI,
+  installs `central-mirror.init.gradle.kts` and `warningsAsErrors=false`, and
+  writes the same shell profile + `~/.bashrc` sourcing.
 
-Claude Code's Bash tool doesn't read the shell profile, so `cloud/setup.sh`
-also adds a SessionStart hook to those settings that puts the toolchain's
-`/opt/jdk/bin` and Android platform-tools first on its PATH.
+### Claude Code on the web
+
+[`cloud/claude.sh`](cloud/claude.sh) wraps `cloud/setup.sh` with the Claude
+Code-specific layer, keeping `cloud/setup.sh` and `toolchain/` agent-agnostic:
+
+- Runs `cloud/setup.sh` with `PRUNE_DOCKER=0`, then prunes Docker images itself
+  if `WORKSPACES` was set.
+- Copies any optional Claude Code plugin marketplaces baked into pulled
+  workspace images (such as `embarrasdf/harness`, via the `claude-marketplaces`
+  input of `workspace-image.yml`), and enables all their plugins in
+  `~/.claude/settings.json` so they apply in every session, including one with
+  several repos where no repo's own `.claude/` is read. A marketplace change
+  reaches sessions when the workspace image is rebuilt.
+- Claude Code's Bash tool doesn't read the shell profile, so `cloud/claude.sh`
+  populates the toolchain variables in `settings.json`'s `env` and adds an
+  idempotent `SessionStart` hook that sources the shell profile into
+  `CLAUDE_ENV_FILE`.
 
 ## Files
 
@@ -130,6 +145,8 @@ actions/clone-repos/        clones a workspace list side by side
                             reusable: CI for the repos
   build-toolchain.yml       builds kmp-toolchain
   workspace-image.yml       reusable: workspace repos call this to build their image
-cloud/setup.sh              installs workspace images on a cloud session VM
+cloud/
+  setup.sh                  agent-agnostic cloud session setup (image + lightweight modes)
+  claude.sh                 Claude Code wrapper (marketplaces + ~/.claude/settings.json)
 renovate/default.json5      shared Renovate config
 ```
