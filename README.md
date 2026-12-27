@@ -9,7 +9,7 @@ each shows the call.
 
 | Workflow | Jobs |
 | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | Linux and iOS tests, Paparazzi screenshot tests, formatting |
+| [`ci.yml`](.github/workflows/ci.yml) | Linux and iOS tests, Paparazzi screenshot tests, formatting, static analysis, shared Gradle configuration check |
 | [`publish.yml`](.github/workflows/publish.yml) | Maven Central, GitHub release |
 | [`build-apps.yml`](.github/workflows/build-apps.yml) | Android, iOS, web and desktop builds of one app |
 | [`deploy-pages.yml`](.github/workflows/deploy-pages.yml) | Builds one app's web app and deploys it to GitHub Pages |

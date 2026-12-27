@@ -1,4 +1,5 @@
-# Reusable workflow: tests, formatting and static analysis for an embarrasdf Gradle repo.
+# Reusable workflow: tests, formatting, static analysis and a shared Gradle configuration check for
+# an embarrasdf Gradle repo.
 #
 # Call it from a repo like this (the caller decides when it runs):
 #
@@ -24,6 +25,12 @@
 # summary, to code scanning on public repos (SARIF, which needs security-events: write), and to a
 # comment on same-repo pull requests. To skip type resolution, set
 # embarrasdf.staticAnalysis.typeResolution=false in the repo's gradle.properties.
+#
+# With gradle-sync on, the Gradle Config job fails if the shared part of gradle.properties or
+# gradle/gradle-daemon-jvm.properties doesn't match what the repo's version of the
+# com.embarrasdf.gradle.plugin.settings plugin has. To fix it, run ./gradlew embarrasdfSyncGradle and
+# commit. The job doesn't commit the fix itself: a commit pushed with the workflow's own token
+# starts no new CI run, so the tests would pass without having run with the new configuration.
 
 name: CI
 
@@ -52,6 +59,12 @@ on:
         description: Run static analysis.
         type: boolean
         default: true
+      gradle-sync:
+        description: >
+          Check that the shared Gradle configuration is up to date. Needs a gradle-plugins release
+          with embarrasdfSyncGradleCheck.
+        type: boolean
+        default: false
       lfs:
         description: Download Git LFS files.
         type: boolean
@@ -173,3 +186,22 @@ jobs:
         uses: embarrasdf/devops/actions/static-analysis@main
         with:
           gradle-args: ${{ inputs.gradle-args }}
+
+  gradle-config:
+    name: Gradle Config
+    if: inputs.gradle-sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Set up the build
+        uses: embarrasdf/devops/actions/gradle-setup@main
+
+      - name: Check the shared Gradle configuration
+        env:
+          GRADLE_ARGS: ${{ inputs.gradle-args }}
+        run: |
+          read -ra args <<< "$GRADLE_ARGS"
+          ./gradlew embarrasdfSyncGradleCheck "${args[@]}"
