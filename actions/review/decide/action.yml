@@ -1,0 +1,64 @@
+name: Decide on a review
+description: >
+  Decides whether the event that started this run gets a pull request review, and which kind. Used by
+  the review workflow, whose header has the rules.
+
+inputs:
+  after-ci:
+    description: "'true' in a job that follows CI in the same run."
+    default: 'false'
+  ci-workflow:
+    description: Name of the CI workflow whose results the review reads.
+    default: CI
+  bot-token:
+    description: The embarrassdf-bot App's token, with Members read, to check who's in the organization.
+    required: true
+  bot-login:
+    description: The App's bot user, such as embarrassdf-bot[bot].
+    required: true
+
+outputs:
+  run:
+    description: "'true' to review."
+    value: ${{ steps.decide.outputs.run }}
+  pr:
+    value: ${{ steps.decide.outputs.pr }}
+    description: Pull request number.
+  kind:
+    description: code or dependencies.
+    value: ${{ steps.decide.outputs.kind }}
+  marker:
+    description: HTML comment that identifies this kind's summary comment.
+    value: ${{ steps.decide.outputs.marker }}
+  head-sha:
+    description: Commit to review.
+    value: ${{ steps.decide.outputs.head-sha }}
+  head-ref:
+    description: The pull request's branch.
+    value: ${{ steps.decide.outputs.head-ref }}
+  base-sha:
+    description: Head of the base branch.
+    value: ${{ steps.decide.outputs.base-sha }}
+  ci-run-id:
+    description: CI run whose results to read. Empty when there's none.
+    value: ${{ steps.decide.outputs.ci-run-id }}
+  fingerprint:
+    description: Hash of the dependency files.
+    value: ${{ steps.decide.outputs.fingerprint }}
+  request:
+    description: What the comment asked for, if anything.
+    value: ${{ steps.decide.outputs.request }}
+
+runs:
+  using: composite
+  steps:
+    - name: Decide whether to review
+      id: decide
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        AFTER_CI: ${{ inputs.after-ci }}
+        CI_WORKFLOW: ${{ inputs.ci-workflow }}
+        BOT_TOKEN: ${{ inputs.bot-token }}
+        BOT_LOGIN: ${{ inputs.bot-login }}
+      run: python3 -I "$GITHUB_ACTION_PATH/decide.py"

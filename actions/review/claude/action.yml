@@ -1,0 +1,103 @@
+name: Review with Claude
+description: >
+  Runs Claude Code as the reviewing agent. This is the only part of the review that is specific to
+  Claude, with ci/review/claude in embarrasdf/harness. It authenticates with workload identity
+  federation, so the job needs id-token: write and no Anthropic credential is stored. Claude reads
+  .review/, writes .review/review.md and .review/findings.json, and may edit code within the policy.
+
+inputs:
+  organization-id:
+    description: Anthropic organization ID.
+    required: true
+  federation-rule-id:
+    description: ID of the federation rule that trusts the review workflow (fdrl_...).
+    required: true
+  workspace-id:
+    description: Workspace ID, when the rule covers more than one.
+    default: ''
+  service-account-id:
+    description: Service account ID. The rule already names one, so this is optional.
+    default: ''
+  model:
+    description: Claude model. Empty uses Claude Code's default.
+    default: ''
+  max-cost-usd:
+    description: Stops the review once it has cost this much at API prices.
+    default: '5'
+  web:
+    description: "'true' to let Claude search the web and fetch pages."
+    default: 'false'
+  allowed-bots:
+    description: Bots whose activity may start a review, separated by commas.
+    default: ''
+  base-sha:
+    description: Head of the base branch, whose Claude configuration is used.
+    required: true
+  github-token:
+    description: Token with read access.
+    required: true
+
+outputs:
+  name:
+    description: Who the review is by.
+    value: Claude
+  email:
+    description: Author email for commits of Claude's changes.
+    value: noreply@anthropic.com
+
+runs:
+  using: composite
+  steps:
+    - name: Check the settings
+      shell: bash
+      env:
+        ORGANIZATION: ${{ inputs.organization-id }}
+        RULE: ${{ inputs.federation-rule-id }}
+      run: |
+        if [ -z "$ORGANIZATION" ] || [ -z "$RULE" ]; then
+          echo "::error::Set the ANTHROPIC_ORGANIZATION_ID and ANTHROPIC_FEDERATION_RULE_ID variables. The devops README has the steps."
+          exit 1
+        fi
+
+    - name: Use the base branch's Claude configuration
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        # A pull request could change the configuration Claude runs with.
+        printf '/.claude-pr/\n' >> .git/info/exclude
+        for path in .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky; do
+          rm -rf -- "$path"
+          if git cat-file -e "$BASE_SHA:$path" 2>/dev/null; then git checkout "$BASE_SHA" -- "$path"; fi
+        done
+
+    - name: Review
+      uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
+      env:
+        # Keeps secrets out of the environment of commands Claude runs.
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
+      with:
+        anthropic_organization_id: ${{ inputs.organization-id }}
+        anthropic_federation_rule_id: ${{ inputs.federation-rule-id }}
+        anthropic_workspace_id: ${{ inputs.workspace-id }}
+        anthropic_service_account_id: ${{ inputs.service-account-id }}
+        github_token: ${{ inputs.github-token }}
+        allowed_bots: ${{ inputs.allowed-bots }}
+        prompt: Read .review/prompt.md and follow it.
+        claude_args: >-
+          ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
+          --max-turns 150
+          --max-budget-usd ${{ inputs.max-cost-usd }}
+          --plugin-dir .review/harness/ci/review/claude
+          --allowedTools "Read,Grep,Glob,Edit,MultiEdit,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git ls-files:*)${{ inputs.web == 'true' && ',WebFetch,WebSearch' || '' }}"
+          ${{ inputs.web != 'true' && '--disallowedTools "WebFetch,WebSearch"' || '' }}
+
+    - name: Put the pull request's Claude configuration back
+      if: always()
+      shell: bash
+      run: |
+        # So that the swap above isn't part of the changes.
+        for path in .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky; do
+          rm -rf -- "$path"
+          if git cat-file -e "HEAD:$path" 2>/dev/null; then git checkout HEAD -- "$path"; fi
+        done

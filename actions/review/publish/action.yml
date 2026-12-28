@@ -1,0 +1,69 @@
+name: Publish a review
+description: >
+  Posts the review an agent wrote: comments on lines, the verdict label of a dependency review, and
+  the summary comment. Works for any agent. Needs pull-requests: write.
+
+inputs:
+  review-dir:
+    description: Folder with review.md, findings.json and changes.patch.
+    required: true
+  pr:
+    description: Pull request number.
+    required: true
+  kind:
+    description: code or dependencies.
+    required: true
+  marker:
+    description: HTML comment that identifies this kind's summary comment.
+    required: true
+  head-sha:
+    description: Commit that was reviewed.
+    required: true
+  fingerprint:
+    description: Hash of the dependency files, kept in the comment.
+    required: true
+  agent-name:
+    description: Who the review is by, such as Claude.
+    required: true
+  outcome:
+    description: What happened to the agent's code changes. committed, refused, conflict, or empty for none.
+    default: ''
+  commit:
+    description: The commit with the changes, when outcome is committed.
+    default: ''
+  problems:
+    description: File that says why the changes weren't committed.
+    default: ''
+
+outputs:
+  unpushed-body:
+    description: Comment body to use instead if pushing the commit fails.
+    value: ${{ steps.publish.outputs.unpushed-body }}
+
+runs:
+  using: composite
+  steps:
+    - name: Post the comments and label
+      id: publish
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        REVIEW_DIR: ${{ inputs.review-dir }}
+        PR: ${{ inputs.pr }}
+        KIND: ${{ inputs.kind }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        FINGERPRINT: ${{ inputs.fingerprint }}
+        AGENT_NAME: ${{ inputs.agent-name }}
+        OUTCOME: ${{ inputs.outcome }}
+        COMMIT: ${{ inputs.commit }}
+        PROBLEMS: ${{ inputs.problems }}
+        REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: python3 -I "$GITHUB_ACTION_PATH/publish.py"
+
+    - name: Post the summary
+      uses: embarrasdf/devops/actions/pr-comment@main
+      with:
+        marker: ${{ inputs.marker }}
+        body-file: ${{ steps.publish.outputs.body }}
+        pr-number: ${{ inputs.pr }}
