@@ -54,14 +54,11 @@ runs:
   steps:
     - name: Decide whether to review
       id: decide
-      uses: actions/github-script@v8
+      shell: bash
       env:
-        ACTION_DIR: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ github.token }}
         AFTER_CI: ${{ inputs.after-ci }}
         CI_WORKFLOW: ${{ inputs.ci-workflow }}
         BOT_TOKEN: ${{ inputs.bot-token }}
         BOT_LOGIN: ${{ inputs.bot-login }}
-      with:
-        script: |
-          const { main } = require(`${process.env.ACTION_DIR}/decide.js`);
-          await main({ github, context, core, env: process.env });
+      run: python3 -I "$GITHUB_ACTION_PATH/decide.py"

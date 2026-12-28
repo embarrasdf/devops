@@ -50,16 +50,13 @@ runs:
         output: .review/report
 
     - name: Describe the pull request
-      uses: actions/github-script@v8
+      shell: bash
       env:
-        ACTION_DIR: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ github.token }}
         PR: ${{ inputs.pr }}
         KIND: ${{ inputs.kind }}
         MERGE_BASE: ${{ steps.changes.outputs.merge-base }}
         HEAD_SHA: ${{ inputs.head-sha }}
         CI_RUN_ID: ${{ inputs.ci-run-id }}
         REQUEST: ${{ inputs.request }}
-      with:
-        script: |
-          const { main } = require(`${process.env.ACTION_DIR}/prepare.js`);
-          await main({ github, context, env: process.env });
+      run: python3 -I "$GITHUB_ACTION_PATH/prepare.py"

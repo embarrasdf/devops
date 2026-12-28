@@ -25,4 +25,4 @@ jobs:
         with:
           persist-credentials: false
 
-      - run: node --test actions/review/tests/*.test.js
+      - run: python3 -m unittest discover -s actions/review/tests

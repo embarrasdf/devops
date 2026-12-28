@@ -45,9 +45,9 @@ runs:
   steps:
     - name: Post the comments and label
       id: publish
-      uses: actions/github-script@v8
+      shell: bash
       env:
-        ACTION_DIR: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ github.token }}
         REVIEW_DIR: ${{ inputs.review-dir }}
         PR: ${{ inputs.pr }}
         KIND: ${{ inputs.kind }}
@@ -59,10 +59,7 @@ runs:
         PROBLEMS: ${{ inputs.problems }}
         REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      with:
-        script: |
-          const { main } = require(`${process.env.ACTION_DIR}/publish.js`);
-          await main({ github, context, core, env: process.env });
+      run: python3 -I "$GITHUB_ACTION_PATH/publish.py"
 
     - name: Post the summary
       uses: embarrasdf/devops/actions/pr-comment@main
