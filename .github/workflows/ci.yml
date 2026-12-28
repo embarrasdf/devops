@@ -1,5 +1,5 @@
-# Reusable workflow: tests, formatting, static analysis and a shared Gradle configuration check for
-# an embarrasdf Gradle repo.
+# Reusable workflow: tests, formatting, static analysis, a shared Gradle configuration check and
+# dependency locks for an embarrasdf Gradle repo.
 #
 # Call it from a repo like this (the caller decides when it runs):
 #
@@ -33,6 +33,18 @@
 # starts no new CI run, so the tests would pass without having run with the new configuration.
 # The job also fails if the daemon JVM criteria ask for a different JDK major version than
 # toolchain/versions.env, since Gradle would download another JDK to run on.
+#
+# With dependency-locks on, in a repo with embarrasdf.dependencyLocking=true in its
+# gradle.properties (see gradle-plugins), the Dependency Locks job rewrites the lockfiles. On a
+# same-repo pull request, changed lockfiles are committed by the embarrassdf-bot GitHub App, so CI
+# runs again on the new commit. That needs the App's client ID in the EMBARRASSDF_BOT_CLIENT_ID
+# variable, and its key passed by the caller:
+#
+#       secrets:
+#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#
+# Elsewhere, or without the App, a change fails the job. When the lockfiles are current, the job
+# comments with what moved against the base branch and uploads the dependency-report artifact.
 
 name: CI
 
@@ -67,6 +79,12 @@ on:
           with embarrasdfSyncGradleCheck.
         type: boolean
         default: false
+      dependency-locks:
+        description: >
+          Check the Gradle lockfiles and report what moved. Needs a gradle-plugins release with
+          embarrasdfWriteLocks, and embarrasdf.dependencyLocking=true in gradle.properties.
+        type: boolean
+        default: false
       lfs:
         description: Download Git LFS files.
         type: boolean
@@ -75,6 +93,10 @@ on:
         description: Extra arguments for each Gradle call, separated by spaces.
         type: string
         default: ''
+    secrets:
+      embarrassdf-bot-private-key:
+        description: Private key of the embarrassdf-bot GitHub App, which commits lockfiles.
+        required: false
 
 jobs:
   test:
@@ -220,3 +242,44 @@ jobs:
             echo "::error::$file asks for JDK ${version:-(none)}, but toolchain/versions.env in embarrasdf/devops has JDK $JDK. Update updateDaemonJvm in gradle-plugins and release it, then run ./gradlew embarrasdfSyncGradle here."
             exit 1
           fi
+
+  dependency-locks:
+    name: Dependency Locks
+    if: inputs.dependency-locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      # Secrets can't be read in a step's if, so this says whether the caller passed the key.
+      HAS_BOT_KEY: ${{ secrets.embarrassdf-bot-private-key != '' }}
+    steps:
+      - name: Get the embarrassdf-bot token
+        id: bot
+        # Only for pull requests from this repo, whose callers pass the App's key: fork pull
+        # requests get no secrets.
+        if: >
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          vars.EMBARRASSDF_BOT_CLIENT_ID != '' && env.HAS_BOT_KEY == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          permission-contents: write
+
+      - name: Set up the build
+        uses: embarrasdf/devops/actions/gradle-setup@main
+        with:
+          # The pull request branch rather than the merge commit, so lockfiles can be pushed to it.
+          ref: ${{ github.head_ref || github.ref }}
+          add-job-summary-as-pr-comment: 'never'
+
+      - name: Check the dependency locks
+        id: locks
+        uses: embarrasdf/devops/actions/dependency-locks@main
+        with:
+          token: ${{ steps.bot.outputs.token }}
+          app-slug: ${{ steps.bot.outputs.app-slug }}
+          gradle-args: ${{ inputs.gradle-args }}

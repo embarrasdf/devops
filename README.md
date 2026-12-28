@@ -9,7 +9,7 @@ each shows the call.
 
 | Workflow | Jobs |
 | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | Linux and iOS tests, Paparazzi screenshot tests, formatting, static analysis, shared Gradle configuration check |
+| [`ci.yml`](.github/workflows/ci.yml) | Linux and iOS tests, Paparazzi screenshot tests, formatting, static analysis, shared Gradle configuration check, dependency locks |
 | [`publish.yml`](.github/workflows/publish.yml) | Maven Central, GitHub release |
 | [`build-apps.yml`](.github/workflows/build-apps.yml) | Android, iOS, web and desktop builds of one app |
 | [`deploy-pages.yml`](.github/workflows/deploy-pages.yml) | Builds one app's web app and deploys it to GitHub Pages |
@@ -29,6 +29,33 @@ A repo with several apps keeps each in its own folder, such as `apps/foo`, with
 
 Repos extend the shared Renovate config in
 [`renovate/default.json5`](renovate/default.json5).
+
+### Dependency changes
+
+A repo that sets `embarrasdf.dependencyLocking=true` in its `gradle.properties`
+commits Gradle lockfiles (see
+[gradle-plugins](https://github.com/embarrasdf/gradle-plugins#dependency-locking)),
+so a bump that moves any version, direct or transitive, shows in its pull
+request. With `dependency-locks: true`, `ci.yml`'s Dependency Locks job
+([`actions/dependency-locks`](actions/dependency-locks)) runs
+`embarrasdfWriteLocks`. On a pull request from the repo, it commits lockfiles
+that changed, as the embarrassdf-bot GitHub App, whose push starts a new CI
+run. Elsewhere, or without the App, a change fails the job. When the lockfiles
+are current, it comments with what moved against the base branch, including
+declared versions that now resolve higher, and uploads the `dependency-report`
+artifact.
+
+To set up the App, once per owner:
+
+1. Create the embarrassdf-bot GitHub App with the repository permission Contents
+   (read and write). Leave Workflows off, so its token can't change
+   `.github/workflows/`. Install it on the repos that lock dependencies.
+2. Add its client ID as the `EMBARRASSDF_BOT_CLIENT_ID` variable and its private
+   key as the `EMBARRASSDF_BOT_PRIVATE_KEY` secret, limited to those repos.
+3. In each repo, pass the key to `ci.yml` as `embarrassdf-bot-private-key`.
+
+Any workflow in a repo that can read the App's key can use it, including one on
+a branch, so think about who has write access before adding a repo.
 
 ## Build images
 
@@ -136,6 +163,8 @@ actions/release-notes/      tester-facing release notes
 actions/format/             fixes and checks formatting
 actions/screenshot-tests/   verifies Paparazzi screenshots and commits new ones
 actions/commit/             commits from CI jobs, rebasing onto concurrent pushes
+actions/dependency-locks/   keeps Gradle lockfiles current and reports what moved
+  report.py
 actions/workspace-image/    builds and pushes a workspace image
   Dockerfile, warm.sh
 actions/clone-repos/        clones a workspace list side by side
