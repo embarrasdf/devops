@@ -1,0 +1,193 @@
+# Reusable workflow: builds a repo's Kotlin/Native CLI for Linux (x64 and arm64) and macOS (arm64), and
+# checks it on each platform. It publishes nothing: release-cli.yml does, as a later job in the same
+# run.
+#
+# Call both from a repo like this:
+#
+#   name: Release
+#   on:
+#     pull_request:
+#       paths: ['.github/workflows/release.yml']
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: Version to release, such as 0.1.0. Leave empty to only build and check.
+#           type: string
+#           default: ''
+#   concurrency:
+#     group: release-${{ github.event.pull_request.number || 'dispatch' }}
+#     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+#   jobs:
+#     build:
+#       name: Build
+#       uses: embarrasdf/devops/.github/workflows/build-cli.yml@main
+#       permissions: { contents: read }
+#       with:
+#         version: ${{ inputs.version }}
+#         cli-dir: app/cli
+#         cli-name: harness-cli
+#         check: '"$CLI" --help'
+#     release:
+#       name: Release
+#       needs: build
+#       if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+#       uses: embarrasdf/devops/.github/workflows/release-cli.yml@main
+#       permissions: { contents: write }
+#       with:
+#         version: ${{ inputs.version }}
+#
+# The release has one archive per platform, <cli-name>-<platform>.tar.gz, which holds only the
+# executable. The platforms are linux-x64, linux-arm64 and macos-arm64.
+#
+# The two are separate because a reusable workflow's caller has to grant every permission that any
+# of its jobs asks for, and a pull request's run shouldn't get write access.
+
+name: Build CLI
+
+on:
+  workflow_call:
+    inputs:
+      cli-dir:
+        description: Directory of the CLI's Gradle module, such as app/cli.
+        type: string
+        required: true
+      cli-name:
+        description: The executable's baseName in the module's build file.
+        type: string
+        required: true
+      version:
+        description: Version to be released after this. Checked first, so a wrong one fails early.
+        type: string
+        default: ''
+      macos-test-tasks:
+        description: Gradle tasks to run on macOS before building there. '' runs none.
+        type: string
+        default: ''
+      check:
+        description: >
+          Shell command that fails if the CLI doesn't work, run on each platform at the root of the
+          repo. $CLI is the path of the executable.
+        type: string
+        required: true
+
+jobs:
+  version:
+    name: Check the version
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: embarrasdf/devops/actions/check-version@main
+        with:
+          version: ${{ inputs.version }}
+
+  build:
+    name: Build for ${{ matrix.os }}
+    needs: version
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      matrix:
+        include:
+          - os: Linux
+            runner: ubuntu-latest
+            targets: linuxX64:linux-x64 linuxArm64:linux-arm64
+          - os: macOS
+            runner: macos-26
+            targets: macosArm64:macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Set up the build
+        uses: embarrasdf/devops/actions/gradle-setup@main
+        with:
+          add-job-summary-as-pr-comment: never
+
+      - name: Test
+        if: matrix.os == 'macOS' && inputs.macos-test-tasks != ''
+        env:
+          TASKS: ${{ inputs.macos-test-tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --continue "${tasks[@]}"
+
+      # The log names a failed test but not why it failed.
+      - name: Upload the test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: '**/build/reports/tests/'
+
+      - name: Build the CLI
+        env:
+          CLI_DIR: ${{ inputs.cli-dir }}
+          CLI_NAME: ${{ inputs.cli-name }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          tasks=()
+          for target in $TARGETS; do
+            name="${target%%:*}"
+            first="$(printf '%s' "${name:0:1}" | tr '[:lower:]' '[:upper:]')"
+            tasks+=(":${CLI_DIR//\//:}:linkReleaseExecutable$first${name:1}")
+          done
+          ./gradlew "${tasks[@]}"
+          for target in $TARGETS; do
+            directory="$RUNNER_TEMP/clis/${target#*:}"
+            mkdir -p "$directory" "$RUNNER_TEMP/archives"
+            cp "$CLI_DIR/build/bin/${target%%:*}/releaseExecutable/$CLI_NAME.kexe" \
+              "$directory/$CLI_NAME"
+            chmod 755 "$directory/$CLI_NAME"
+            tar -czf "$RUNNER_TEMP/archives/$CLI_NAME-${target#*:}.tar.gz" \
+              -C "$directory" "$CLI_NAME"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.os }}
+          path: ${{ runner.temp }}/archives
+          if-no-files-found: error
+
+  check:
+    name: Check on ${{ matrix.platform }}
+    needs: build
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-latest
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: macos-arm64
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: ${{ runner.temp }}/archives
+          merge-multiple: true
+
+      - name: Check the CLI
+        env:
+          CHECK: ${{ inputs.check }}
+          CLI_NAME: ${{ inputs.cli-name }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/archives/$CLI_NAME-$PLATFORM.tar.gz" -C "$RUNNER_TEMP"
+          export CLI="$RUNNER_TEMP/$CLI_NAME"
+          bash -euo pipefail -c "$CHECK"

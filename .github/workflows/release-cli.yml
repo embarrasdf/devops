@@ -1,0 +1,47 @@
+# Reusable workflow: releases the CLI that build-cli.yml built and checked earlier in the same run. It
+# creates the v<version> tag and a GitHub release with the archives. The header of build-cli.yml has
+# the calls for both.
+#
+# The caller decides when to release, but only a run on the default branch can.
+
+name: Release CLI
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to release, such as 0.1.0. It has to be newer than every v* tag.
+        type: string
+        required: true
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-cli-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: embarrasdf/devops/actions/check-version@main
+        with:
+          version: ${{ inputs.version }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: ${{ runner.temp }}/archives
+          merge-multiple: true
+
+      # gh keeps the release a draft, without a tag, until every archive is uploaded.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" "$RUNNER_TEMP"/archives/*.tar.gz \
+            --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
