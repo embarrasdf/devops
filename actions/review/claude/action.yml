@@ -101,6 +101,11 @@ runs:
           --allowedTools "Read,Grep,Glob,Edit,MultiEdit,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git ls-files:*)${{ inputs.web == 'true' && ',WebFetch,WebSearch' || '' }}"
           ${{ inputs.web != 'true' && '--disallowedTools "WebFetch,WebSearch"' || '' }}
 
+    - name: Say why Claude couldn't start
+      if: failure()
+      shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/explain_failure.py"
+
     - name: Put the pull request's Claude configuration back
       if: always()
       shell: bash
