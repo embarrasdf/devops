@@ -195,7 +195,10 @@ For Claude:
    create a workspace for the reviews with a monthly spend limit. Then choose
    **Connect workload**, **GitHub Actions**, and create a service account in that
    workspace and a federation rule that matches:
-   - subject prefix `repo:embarrasdf/`
+   - subject prefix `repo:embarrasdf*`, with no slash: repos created since July
+     2026 have `repo:embarrasdf@<id>/` there instead of `repo:embarrasdf/`. The
+     claims below are what limit the rule to this organization
+   - any event, since reviews start from pull requests and comments
    - audience `https://api.anthropic.com`
    - claim `repository_owner_id`: `291523596`, which a renamed or new
      organization can't take over
