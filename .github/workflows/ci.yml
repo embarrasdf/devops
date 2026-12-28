@@ -1,5 +1,5 @@
-# Reusable workflow: tests, formatting, static analysis and a shared Gradle configuration check for
-# an embarrasdf Gradle repo.
+# Reusable workflow: tests, formatting, static analysis, a shared Gradle configuration check and
+# dependency locks for an embarrasdf Gradle repo.
 #
 # Call it from a repo like this (the caller decides when it runs):
 #
@@ -33,6 +33,18 @@
 # starts no new CI run, so the tests would pass without having run with the new configuration.
 # The job also fails if the daemon JVM criteria ask for a different JDK major version than
 # toolchain/versions.env, since Gradle would download another JDK to run on.
+#
+# In a repo with embarrasdf.dependencyLocking=true in its gradle.properties (see gradle-plugins),
+# the Dependency Locks job rewrites the lockfiles; elsewhere it stops after reading that file. On a
+# same-repo pull request, changed lockfiles are committed by the embarrassdf-bot GitHub App, so CI
+# runs again on the new commit. That needs the App's client ID in the EMBARRASSDF_BOT_CLIENT_ID
+# variable, and its key passed by the caller:
+#
+#       secrets:
+#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#
+# Elsewhere, or without the App, a change fails the job. When the lockfiles are current, the job
+# comments with what moved against the base branch and uploads the dependency-report artifact.
 
 name: CI
 
@@ -75,6 +87,19 @@ on:
         description: Extra arguments for each Gradle call, separated by spaces.
         type: string
         default: ''
+    secrets:
+      embarrassdf-bot-private-key:
+        description: Private key of the embarrassdf-bot GitHub App, which commits lockfiles.
+        required: false
+    outputs:
+      dependency-changes:
+        description: >
+          Number of modules whose locked versions changed against the base branch, on a pull
+          request whose lockfiles are current. Empty otherwise.
+        value: ${{ jobs.dependency-locks.outputs.changes }}
+      dependency-locks-committed:
+        description: "'true' when lockfiles were committed, so a new CI run follows."
+        value: ${{ jobs.dependency-locks.outputs.committed }}
 
 jobs:
   test:
@@ -220,3 +245,71 @@ jobs:
             echo "::error::$file asks for JDK ${version:-(none)}, but toolchain/versions.env in embarrasdf/devops has JDK $JDK. Update updateDaemonJvm in gradle-plugins and release it, then run ./gradlew embarrasdfSyncGradle here."
             exit 1
           fi
+
+  dependency-locks:
+    name: Dependency Locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      committed: ${{ steps.locks.outputs.committed }}
+      changes: ${{ steps.locks.outputs.changes }}
+    env:
+      # Secrets can't be read in a step's if, so this says whether the caller passed the key.
+      HAS_BOT_KEY: ${{ secrets.embarrassdf-bot-private-key != '' }}
+    steps:
+      # Before the build is set up, so repos that don't lock dependencies spend only seconds here.
+      - name: Check whether the repo locks dependencies
+        id: enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # The pull request branch, which is what the job checks out below.
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # Lists the root first, so a repo without gradle.properties isn't an error.
+          files="$(gh api "repos/$REPO/contents?ref=$SHA" --jq '.[].name')"
+          properties=''
+          if grep -qx gradle.properties <<< "$files"; then
+            properties="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/gradle.properties?ref=$SHA")"
+          fi
+          if grep -qE '^\s*embarrasdf\.dependencyLocking\s*=\s*true\s*$' <<< "$properties"; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Dependency locking is off (no embarrasdf.dependencyLocking=true in gradle.properties)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get the embarrassdf-bot token
+        id: bot
+        # Only for pull requests from this repo, whose callers pass the App's key: fork pull
+        # requests get no secrets.
+        if: >
+          steps.enabled.outputs.enabled == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          vars.EMBARRASSDF_BOT_CLIENT_ID != '' && env.HAS_BOT_KEY == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          permission-contents: write
+
+      - name: Set up the build
+        if: steps.enabled.outputs.enabled == 'true'
+        uses: embarrasdf/devops/actions/gradle-setup@main
+        with:
+          # The pull request branch rather than the merge commit, so lockfiles can be pushed to it.
+          ref: ${{ github.head_ref || github.ref }}
+          add-job-summary-as-pr-comment: 'never'
+
+      - name: Check the dependency locks
+        id: locks
+        if: steps.enabled.outputs.enabled == 'true'
+        uses: embarrasdf/devops/actions/dependency-locks@main
+        with:
+          token: ${{ steps.bot.outputs.token }}
+          app-slug: ${{ steps.bot.outputs.app-slug }}
+          gradle-args: ${{ inputs.gradle-args }}
