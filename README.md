@@ -40,7 +40,7 @@ so a bump that moves any version, direct or transitive, shows in its pull
 request. In such a repo, `ci.yml`'s Dependency Locks job
 ([`actions/dependency-locks`](actions/dependency-locks)) runs
 `embarrasdfWriteLocks`. On a pull request from the repo, it commits lockfiles
-that changed, as the embarrassdf-bot GitHub App, whose push starts a new CI
+that changed, as the embarrasdf-bot GitHub App, whose push starts a new CI
 run. Elsewhere, or without the App, a change fails the job. When the lockfiles
 are current, it comments with what moved against the base branch, including
 declared versions that now resolve higher, and uploads the `dependency-report`
@@ -48,12 +48,12 @@ artifact.
 
 To set up the App, once per owner:
 
-1. Create the embarrassdf-bot GitHub App with the repository permission Contents
+1. Create the embarrasdf-bot GitHub App with the repository permission Contents
    (read and write). Leave Workflows off, so its token can't change
    `.github/workflows/`. Install it on the repos that lock dependencies.
-2. Add its client ID as the `EMBARRASSDF_BOT_CLIENT_ID` variable and its private
-   key as the `EMBARRASSDF_BOT_PRIVATE_KEY` secret, limited to those repos.
-3. In each repo, pass the key to `ci.yml` as `embarrassdf-bot-private-key`.
+2. Add its client ID as the `EMBARRASDF_BOT_CLIENT_ID` variable and its private
+   key as the `EMBARRASDF_BOT_PRIVATE_KEY` secret, limited to those repos.
+3. In each repo, pass the key to `ci.yml` as `embarrasdf-bot-private-key`.
 
 Any workflow in a repo that can read the App's key can use it, including one on
 a branch, so think about who has write access before adding a repo.
@@ -183,11 +183,11 @@ What limits a review:
 
 Once per owner, for any agent:
 
-1. Give the embarrassdf-bot GitHub App the repository permission Contents (read
+1. Give the embarrasdf-bot GitHub App the repository permission Contents (read
    and write) and the organization permission Members (read). Leave Workflows
    off. Install it on the repos to review and on embarrasdf/harness.
-2. Add its client ID as the `EMBARRASSDF_BOT_CLIENT_ID` variable, and its private
-   key as the `EMBARRASSDF_BOT_PRIVATE_KEY` secret, limited to those repos.
+2. Add its client ID as the `EMBARRASDF_BOT_CLIENT_ID` variable, and its private
+   key as the `EMBARRASDF_BOT_PRIVATE_KEY` secret, limited to those repos.
 
 For Claude:
 
