@@ -205,9 +205,10 @@ For Claude:
    - claim `job_workflow_ref`:
      `embarrasdf/devops/.github/workflows/review.yml@refs/heads/main`. Without
      this one, any workflow in any of the repos could use the account.
-2. Add the `ANTHROPIC_ORGANIZATION_ID` and `ANTHROPIC_FEDERATION_RULE_ID`
-   variables, and `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one
-   workspace. Reviews are billed to that workspace through the API, not to a
+2. Add the `ANTHROPIC_ORGANIZATION_ID` (a UUID, from the Console's
+   [organization settings](https://platform.claude.com/settings/organization))
+   and `ANTHROPIC_FEDERATION_RULE_ID` (`fdrl_...`) variables, and
+   `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one workspace. Reviews are billed to that workspace through the API, not to a
    Claude subscription.
 
 Then add the two calls from `review.yml`'s header to a repo, and set
