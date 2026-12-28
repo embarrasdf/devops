@@ -6,7 +6,7 @@ description: >
   new commit. Elsewhere (pushes, forks, no token) a change fails. When the lockfiles are current,
   on a pull request, it writes a report of the changes against the base branch, uploads it as the
   dependency-report artifact, and comments on same-repo pull requests.
-  Does nothing in a repo without embarrasdf.dependencyLocking=true. Expects the repo checked out
+  Expects a repo with embarrasdf.dependencyLocking=true in its gradle.properties, checked out
   at the pull request branch with its history, plus a JDK and Gradle.
 
 inputs:
@@ -41,20 +41,8 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Check that the repo locks dependencies
-      id: enabled
-      shell: bash
-      run: |
-        if grep -qsE '^\s*embarrasdf\.dependencyLocking\s*=\s*true\s*$' gradle.properties; then
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "Dependency locking is off (no embarrasdf.dependencyLocking=true in gradle.properties)."
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
-        fi
-
     - name: Write the lockfiles
       id: write
-      if: steps.enabled.outputs.enabled == 'true'
       shell: bash
       env:
         GRADLE_ARGS: ${{ inputs.gradle-args }}
@@ -125,7 +113,7 @@ runs:
     - name: Report the changes
       id: report
       if: >
-        steps.enabled.outputs.enabled == 'true' && steps.write.outputs.changed == 'false' &&
+        steps.write.outputs.changed == 'false' &&
         github.event_name == 'pull_request'
       shell: bash
       env:

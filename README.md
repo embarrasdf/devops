@@ -36,7 +36,7 @@ A repo that sets `embarrasdf.dependencyLocking=true` in its `gradle.properties`
 commits Gradle lockfiles (see
 [gradle-plugins](https://github.com/embarrasdf/gradle-plugins#dependency-locking)),
 so a bump that moves any version, direct or transitive, shows in its pull
-request. With `dependency-locks: true`, `ci.yml`'s Dependency Locks job
+request. In such a repo, `ci.yml`'s Dependency Locks job
 ([`actions/dependency-locks`](actions/dependency-locks)) runs
 `embarrasdfWriteLocks`. On a pull request from the repo, it commits lockfiles
 that changed, as the embarrassdf-bot GitHub App, whose push starts a new CI
