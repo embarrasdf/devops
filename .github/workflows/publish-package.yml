@@ -1,0 +1,53 @@
+# Reusable workflow: publishes the image that build-cli-package.yml built and checked earlier in the
+# same run, as ghcr.io/<owner>/<repo>:<version>, and creates the v<version> tag and GitHub release.
+# The header of build-cli-package.yml has the calls for both.
+#
+# The caller decides when to publish, but only a run on the default branch can. GitHub creates a new
+# package as private. Give a repo that uses it read access under Manage Actions access in the
+# package's settings, and its job packages: read.
+
+name: Publish package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to publish, such as 0.1.0. It has to be newer than every v* tag.
+        type: string
+        required: true
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: publish-package-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: embarrasdf/devops/actions/check-version@main
+        with:
+          version: ${{ inputs.version }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: ${{ runner.temp }}
+
+      - name: Publish the image
+        run: |
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --all "oci-archive:$RUNNER_TEMP/package.tar" "docker://ghcr.io/$GITHUB_REPOSITORY:$VERSION"
+
+      # The tag marks the version as used, so it comes after the image.
+      - name: Create the GitHub release
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes

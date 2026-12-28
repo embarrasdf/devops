@@ -16,7 +16,8 @@ each shows the call.
 | [`firebase-distribute.yml`](.github/workflows/firebase-distribute.yml) | Firebase App Distribution of one app |
 | [`firebase-test-lab.yml`](.github/workflows/firebase-test-lab.yml) | Instrumented tests, benchmarks, baseline profiles |
 | [`format.yml`](.github/workflows/format.yml) | Formatting on its own |
-| [`harness.yml`](.github/workflows/harness.yml) | Checks a repo's `.harness/`, described [below](#harness-checks) |
+| [`build-cli-package.yml`](.github/workflows/build-cli-package.yml) | A Kotlin/Native CLI in a container image, checked on Linux and macOS |
+| [`publish-package.yml`](.github/workflows/publish-package.yml) | GHCR and a GitHub release, for the image that `build-cli-package.yml` built |
 | [`review.yml`](.github/workflows/review.yml) | A coding agent's review of a pull request, described [below](#pull-request-reviews) |
 
 Every job starts with [`actions/gradle-setup`](actions/gradle-setup), which
@@ -152,7 +153,7 @@ Code-specific layer, keeping `cloud/setup.sh` and `toolchain/` agent-agnostic:
 ## Pull request reviews
 
 [`review.yml`](.github/workflows/review.yml) has a coding agent review pull
-requests, comment on them, and commit small fixes. Its header has the calls,
+requests, comment on them, and commit small fixes. Its header has the workflow to add,
 who can start a review, and when one runs. In short, a person's pull request is
 reviewed once, when it's ready and CI has finished, and Renovate's whenever its
 Gradle dependency changes do. Commenting `/review` or `/dependency-review`,
@@ -199,7 +200,7 @@ For Claude:
    - subject prefix `repo:embarrasdf*`, with no slash: repos created since July
      2026 have `repo:embarrasdf@<id>/` there instead of `repo:embarrasdf/`. The
      claims below are what limit the rule to this organization
-   - any event, since reviews start from pull requests and comments
+   - any event, since reviews start from CI runs, pull requests and comments
    - audience `https://api.anthropic.com`
    - claim `repository_owner_id`: `291523596`, which a renamed or new
      organization can't take over
@@ -212,27 +213,12 @@ For Claude:
    `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one workspace. Reviews are billed to that workspace through the API, not to a
    Claude subscription.
 
-Then add the two calls from `review.yml`'s header to a repo, and set
+Then add the workflow from `review.yml`'s header to a repo, and set
 `REVIEW_AGENT` to `claude`. Reviews are off wherever it's empty.
 
 Any workflow in a repo that can read the App's key can use it, including one on
 a branch. Before anyone else gets write access to such a repo, move the key to an
 environment limited to the default branch.
-
-## Harness checks
-
-[`harness.yml`](.github/workflows/harness.yml) runs `harness-cli validate` in a
-repo that extends [embarrasdf/harness](https://github.com/embarrasdf/harness),
-with or without Gradle. Nothing is published for it: it builds `harness-cli` from
-the harness's source, which takes a few minutes, and private repos cache the
-result until the CLI's code changes.
-
-Validation without Gradle skips the checks of Gradle projects. A Gradle repo that
-applies the harness plugin covers those with `./gradlew harnessValidate`.
-
-To set a repo up, install the embarrasdf-bot GitHub App on embarrasdf/harness,
-give the repo the App's variable and secret as in the [review setup](#setup), and
-add the call from the workflow's header.
 
 ## Files
 

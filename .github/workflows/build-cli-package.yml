@@ -1,0 +1,269 @@
+# Reusable workflow: builds a repo's Kotlin/Native CLI for Linux (x64 and arm64) and macOS (arm64),
+# puts it in a container image with files that the repo chooses, and checks the image on each
+# platform. It publishes nothing: publish-package.yml does, as a later job in the same run.
+#
+# Call both from a repo like this:
+#
+#   name: Release
+#   on:
+#     pull_request:
+#       paths: ['.github/workflows/release.yml']
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: Version to publish, such as 0.1.0. Leave empty to only build and check.
+#           type: string
+#           default: ''
+#   concurrency:
+#     group: release-${{ github.event.pull_request.number || 'dispatch' }}
+#     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+#   jobs:
+#     package:
+#       name: Package
+#       uses: embarrasdf/devops/.github/workflows/build-cli-package.yml@main
+#       permissions: { contents: read }
+#       with:
+#         version: ${{ inputs.version }}
+#         cli-dir: app/cli
+#         cli-name: harness-cli
+#         description: What the package is for
+#         assemble: cp -r docs "$PACKAGE_DIR"
+#         check: '"$PACKAGE_DIR/tools/harness-cli" --help'
+#     publish:
+#       name: Publish
+#       needs: package
+#       if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+#       uses: embarrasdf/devops/.github/workflows/publish-package.yml@main
+#       permissions: { contents: write, packages: write }
+#       with:
+#         version: ${{ inputs.version }}
+#
+# The image only holds files, to copy out with `docker cp` or `COPY --from`. They are under a
+# directory named after the repo, with the CLI at tools/<cli-name> in it.
+#
+# The two are separate because a reusable workflow's caller has to grant every permission that any
+# of its jobs asks for, and a pull request's run shouldn't get write access.
+
+name: Build CLI package
+
+on:
+  workflow_call:
+    inputs:
+      cli-dir:
+        description: Directory of the CLI's Gradle module, such as app/cli.
+        type: string
+        required: true
+      cli-name:
+        description: The executable's baseName in the module's build file.
+        type: string
+        required: true
+      description:
+        description: One line about the package, shown on GitHub.
+        type: string
+        required: true
+      version:
+        description: Version to be published after this. Checked first, so a wrong one fails early.
+        type: string
+        default: ''
+      macos-test-tasks:
+        description: Gradle tasks to run on macOS before building there. '' runs none.
+        type: string
+        default: ''
+      assemble:
+        description: >
+          Shell command that adds files to $PACKAGE_DIR, run at the root of the repo. $CLI is the
+          path of the CLI for the runner. '' adds none.
+        type: string
+        default: ''
+      check:
+        description: >
+          Shell command that fails if the package doesn't work, run on each platform at the root of
+          the repo. $PACKAGE_DIR is the package's directory.
+        type: string
+        required: true
+
+jobs:
+  version:
+    name: Check the version
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: embarrasdf/devops/actions/check-version@main
+        with:
+          version: ${{ inputs.version }}
+
+  build:
+    name: Build for ${{ matrix.os }}
+    needs: version
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      matrix:
+        include:
+          - os: Linux
+            runner: ubuntu-latest
+            targets: linuxX64:linux-amd64 linuxArm64:linux-arm64
+          - os: macOS
+            runner: macos-26
+            targets: macosArm64:darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Set up the build
+        uses: embarrasdf/devops/actions/gradle-setup@main
+        with:
+          add-job-summary-as-pr-comment: never
+
+      - name: Test
+        if: matrix.os == 'macOS' && inputs.macos-test-tasks != ''
+        env:
+          TASKS: ${{ inputs.macos-test-tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --continue "${tasks[@]}"
+
+      # The log names a failed test but not why it failed.
+      - name: Upload the test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: '**/build/reports/tests/'
+
+      - name: Build the CLI
+        env:
+          CLI_DIR: ${{ inputs.cli-dir }}
+          CLI_NAME: ${{ inputs.cli-name }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          tasks=()
+          for target in $TARGETS; do
+            name="${target%%:*}"
+            first="$(printf '%s' "${name:0:1}" | tr '[:lower:]' '[:upper:]')"
+            tasks+=(":${CLI_DIR//\//:}:linkReleaseExecutable$first${name:1}")
+          done
+          ./gradlew "${tasks[@]}"
+          for target in $TARGETS; do
+            mkdir -p "$RUNNER_TEMP/clis/${target#*:}"
+            cp "$CLI_DIR/build/bin/${target%%:*}/releaseExecutable/$CLI_NAME.kexe" \
+              "$RUNNER_TEMP/clis/${target#*:}/$CLI_NAME"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.os }}
+          path: ${{ runner.temp }}/clis
+          if-no-files-found: error
+
+  package:
+    name: Build the package
+    needs: build
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: ${{ runner.temp }}/context/clis
+          merge-multiple: true
+
+      - name: Assemble the files
+        env:
+          ASSEMBLE: ${{ inputs.assemble }}
+          CLI: ${{ runner.temp }}/context/clis/linux-amd64/${{ inputs.cli-name }}
+          PACKAGE_DIR: ${{ runner.temp }}/context/files
+        run: |
+          chmod +x "$CLI"
+          mkdir -p "$PACKAGE_DIR"
+          bash -euo pipefail -c "$ASSEMBLE"
+
+      # The same build is written twice: as the image to publish, and as directories to check.
+      - name: Build the image
+        env:
+          CLI_NAME: ${{ inputs.cli-name }}
+          DESCRIPTION: ${{ inputs.description }}
+          VERSION: ${{ inputs.version || '0.0.0' }}
+        run: |
+          docker buildx create --use
+          docker buildx build \
+            --platform linux/amd64,linux/arm64,darwin/arm64 \
+            --provenance=false \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.description=$DESCRIPTION" \
+            --output type=oci,dest=package.tar \
+            --output type=local,dest=unpacked \
+            --file - "$RUNNER_TEMP/context" <<EOF
+          FROM scratch
+          ARG TARGETOS TARGETARCH
+          COPY files/ /${GITHUB_REPOSITORY#*/}/
+          COPY --chmod=755 clis/\${TARGETOS}-\${TARGETARCH}/$CLI_NAME /${GITHUB_REPOSITORY#*/}/tools/$CLI_NAME
+          EOF
+          tar -cf unpacked.tar unpacked
+
+      # publish-package.yml copies the image with skopeo.
+      - name: Check that skopeo can read the image
+        run: skopeo inspect --raw oci-archive:package.tar
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package.tar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-unpacked
+          path: unpacked.tar
+          if-no-files-found: error
+
+  check:
+    name: Check on ${{ matrix.platform }}
+    needs: package
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux_amd64
+            runner: ubuntu-latest
+          - platform: linux_arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin_arm64
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-unpacked
+          path: ${{ runner.temp }}
+
+      - name: Check the package
+        env:
+          CHECK: ${{ inputs.check }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          tar -xf "$RUNNER_TEMP/unpacked.tar" -C "$RUNNER_TEMP"
+          export PACKAGE_DIR="$RUNNER_TEMP/unpacked/$PLATFORM/${GITHUB_REPOSITORY#*/}"
+          bash -euo pipefail -c "$CHECK"

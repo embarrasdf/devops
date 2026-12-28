@@ -1,0 +1,26 @@
+name: Check a release's version
+description: >
+  Fails unless the version is a plain X.Y.Z that is newer than every v* tag, and the run is on the
+  default branch.
+
+inputs:
+  version:
+    description: The version to release, such as 0.1.0.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check the version
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+          echo "::error::Releases are made from $DEFAULT_BRANCH, not $GITHUB_REF."
+          exit 1
+        fi
+        # From the remote, so that it works without a checkout's tags.
+        git ls-remote --tags origin 'v*' > "$RUNNER_TEMP/tags.txt"
+        python3 -I "$GITHUB_ACTION_PATH/check_version.py" "$VERSION" < "$RUNNER_TEMP/tags.txt"
