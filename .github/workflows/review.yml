@@ -1,30 +1,13 @@
 # Reusable workflow: a coding agent reviews a pull request, comments on it, and fixes what it safely
 # can. The agent is a setting, and everything outside actions/review/<agent>/ works the same for any.
 #
-# A repo calls it from two places. Its CI workflow runs it on pull requests, in a job after CI's
-# others, so the review sees their results:
-#
-#   jobs:
-#     ci:
-#       ...
-#     review:
-#       name: Review
-#       needs: ci
-#       if: >
-#         !cancelled() && vars.REVIEW_AGENT != '' && github.event_name == 'pull_request' &&
-#         github.event.pull_request.head.repo.full_name == github.repository &&
-#         needs.ci.outputs.dependency-locks-committed != 'true'
-#       uses: embarrasdf/devops/.github/workflows/review.yml@main
-#       permissions: { contents: read, pull-requests: write, actions: read, id-token: write }
-#       with:
-#         after-ci: true
-#       secrets:
-#         embarrasdf-bot-private-key: ${{ secrets.EMBARRASDF_BOT_PRIVATE_KEY }}
-#
-# And a workflow of its own runs it when a draft is marked ready, and on comments:
+# A repo calls it from one workflow, which has to be on its default branch:
 #
 #   name: Review
 #   on:
+#     workflow_run:
+#       workflows: [CI]
+#       types: [completed]
 #     pull_request:
 #       types: [ready_for_review]
 #     issue_comment:
@@ -32,12 +15,6 @@
 #   jobs:
 #     review:
 #       name: Review
-#       if: >
-#         vars.REVIEW_AGENT != '' &&
-#         ((github.event_name == 'pull_request' &&
-#         github.event.pull_request.head.repo.full_name == github.repository) ||
-#         (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/review') ||
-#         startsWith(github.event.comment.body, '/dependency-review'))))
 #       uses: embarrasdf/devops/.github/workflows/review.yml@main
 #       permissions: { contents: read, pull-requests: write, actions: read, id-token: write }
 #       secrets:
@@ -77,12 +54,8 @@ name: Review
 on:
   workflow_call:
     inputs:
-      after-ci:
-        description: The call is a job after CI in the same run.
-        type: boolean
-        default: false
       ci-workflow:
-        description: Name of the CI workflow whose results a review outside CI reads.
+        description: Name of the CI workflow in the caller's workflow_run trigger.
         type: string
         default: CI
       max-cost-usd:
@@ -101,6 +74,20 @@ on:
 jobs:
   decide:
     name: Decide
+    # Skips what can't lead to a review without starting a runner. Forks' pull requests get no
+    # secrets, so this job would fail on them.
+    if: >
+      vars.REVIEW_AGENT != '' && (
+        (github.event_name == 'workflow_run' &&
+          github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.conclusion != 'cancelled' &&
+          github.event.workflow_run.head_repository.full_name == github.repository) ||
+        (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+          (startsWith(github.event.comment.body, '/review') ||
+          startsWith(github.event.comment.body, '/dependency-review')))
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -132,7 +119,6 @@ jobs:
         id: decide
         uses: embarrasdf/devops/actions/review/decide@main
         with:
-          after-ci: ${{ inputs.after-ci }}
           ci-workflow: ${{ inputs.ci-workflow }}
           bot-token: ${{ steps.bot.outputs.token }}
           bot-login: ${{ steps.bot.outputs.app-slug }}[bot]
@@ -173,15 +159,18 @@ jobs:
           ci-run-id: ${{ needs.decide.outputs.ci-run-id }}
           request: ${{ needs.decide.outputs.request }}
 
-      # Only ever this run's own artifact: another run's could come from any pull request's code.
       - name: Download what explains the dependency changes
         id: explained
-        if: inputs.after-ci
+        if: github.event_name == 'workflow_run'
         continue-on-error: true
+        # allow-cross-run-artifact: Decide only accepts a run of this repo's own branch, at the commit
+        # under review. The agent reads the files as text, like the pull request itself.
         uses: actions/download-artifact@v8
         with:
           name: dependency-report
           path: ${{ runner.temp }}/dependency-report
+          run-id: ${{ needs.decide.outputs.ci-run-id }}
+          github-token: ${{ github.token }}
 
       - name: Add it to the report
         if: steps.explained.outcome == 'success'
@@ -360,7 +349,8 @@ jobs:
             -m "Fix findings from the pull request review" \
             -m "From the review of ${REVIEWED_SHA:0:7}; see the review comment for why."
           echo "$BRANCH moved on while the changes were being committed." > "$problems"
-          # Pushed after the comment is posted: the push starts a CI run that may cancel this one.
+          # Pushed after the comment is posted, so that CI's run on it finds the review and doesn't
+          # start another.
           echo "outcome=committed" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 

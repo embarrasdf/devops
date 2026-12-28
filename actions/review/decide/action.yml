@@ -4,9 +4,6 @@ description: >
   the review workflow, whose header has the rules.
 
 inputs:
-  after-ci:
-    description: "'true' in a job that follows CI in the same run."
-    default: 'false'
   ci-workflow:
     description: Name of the CI workflow whose results the review reads.
     default: CI
@@ -57,7 +54,6 @@ runs:
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        AFTER_CI: ${{ inputs.after-ci }}
         CI_WORKFLOW: ${{ inputs.ci-workflow }}
         BOT_TOKEN: ${{ inputs.bot-token }}
         BOT_LOGIN: ${{ inputs.bot-login }}
