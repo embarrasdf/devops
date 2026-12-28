@@ -16,6 +16,7 @@ each shows the call.
 | [`firebase-distribute.yml`](.github/workflows/firebase-distribute.yml) | Firebase App Distribution of one app |
 | [`firebase-test-lab.yml`](.github/workflows/firebase-test-lab.yml) | Instrumented tests, benchmarks, baseline profiles |
 | [`format.yml`](.github/workflows/format.yml) | Formatting on its own |
+| [`harness.yml`](.github/workflows/harness.yml) | Checks a repo's `.harness/`, described [below](#harness-checks) |
 | [`review.yml`](.github/workflows/review.yml) | A coding agent's review of a pull request, described [below](#pull-request-reviews) |
 
 Every job starts with [`actions/gradle-setup`](actions/gradle-setup), which
@@ -217,6 +218,21 @@ Then add the two calls from `review.yml`'s header to a repo, and set
 Any workflow in a repo that can read the App's key can use it, including one on
 a branch. Before anyone else gets write access to such a repo, move the key to an
 environment limited to the default branch.
+
+## Harness checks
+
+[`harness.yml`](.github/workflows/harness.yml) runs `harness-cli validate` in a
+repo that extends [embarrasdf/harness](https://github.com/embarrasdf/harness),
+with or without Gradle. Nothing is published for it: it builds `harness-cli` from
+the harness's source, which takes a few minutes, and private repos cache the
+result until the CLI's code changes.
+
+Validation without Gradle skips the checks of Gradle projects. A Gradle repo that
+applies the harness plugin covers those with `./gradlew harnessValidate`.
+
+To set a repo up, install the embarrasdf-bot GitHub App on embarrasdf/harness,
+give the repo the App's variable and secret as in the [review setup](#setup), and
+add the call from the workflow's header.
 
 ## Files
 
