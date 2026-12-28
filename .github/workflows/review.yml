@@ -19,7 +19,7 @@
 #       with:
 #         after-ci: true
 #       secrets:
-#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#         embarrasdf-bot-private-key: ${{ secrets.EMBARRASDF_BOT_PRIVATE_KEY }}
 #
 # And a workflow of its own runs it when a draft is marked ready, and on comments:
 #
@@ -40,7 +40,7 @@
 #       uses: embarrasdf/devops/.github/workflows/review.yml@main
 #       permissions: { contents: read, pull-requests: write, actions: read, id-token: write }
 #       secrets:
-#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#         embarrasdf-bot-private-key: ${{ secrets.EMBARRASDF_BOT_PRIVATE_KEY }}
 #
 # Kinds of review:
 # - code: a person's pull request. Reviewed once, when it's first ready and CI has finished.
@@ -51,7 +51,7 @@
 # person's pull request the dependencies kind.
 #
 # Who can start one: only pull requests from the repo itself, opened by Renovate or an authorized
-# person, and started by an authorized person, Renovate or embarrassdf-bot. On an organization's repo,
+# person, and started by an authorized person, Renovate or embarrasdf-bot. On an organization's repo,
 # authorized means an active member with write access; on a personal repo, its owner. Drafts wait
 # until they're ready, unless someone comments.
 #
@@ -61,14 +61,14 @@
 #   writes its review to files. It has no write access to GitHub, runs no build, and gets the web
 #   only for dependency reviews.
 # - Publish: no agent. It checks the agent's code changes against the policy in embarrasdf/harness's
-#   ci/review, commits them to the pull request branch with embarrassdf-bot's token so CI runs on
+#   ci/review, commits them to the pull request branch with embarrasdf-bot's token so CI runs on
 #   them, and posts the comments. Changes that break the policy aren't committed, and the comment
 #   says why. Reviews never approve a pull request or block it.
 #
 # Settings, described in the devops README:
 # - REVIEW_AGENT variable: the agent to use. Only claude for now. Reviews are off while it's empty.
 # - REVIEW_MODEL variable: that agent's model. Optional.
-# - EMBARRASSDF_BOT_CLIENT_ID variable and the App's private key.
+# - EMBARRASDF_BOT_CLIENT_ID variable and the App's private key.
 # - What the agent's own adapter needs. For claude, the ANTHROPIC_* variables below.
 
 name: Review
@@ -93,8 +93,8 @@ on:
         type: string
         default: main
     secrets:
-      embarrassdf-bot-private-key:
-        description: Private key of the embarrassdf-bot GitHub App.
+      embarrasdf-bot-private-key:
+        description: Private key of the embarrasdf-bot GitHub App.
         required: true
 
 jobs:
@@ -119,12 +119,12 @@ jobs:
       request: ${{ steps.decide.outputs.request }}
       bot-login: ${{ steps.bot.outputs.app-slug }}[bot]
     steps:
-      - name: Get the embarrassdf-bot token
+      - name: Get the embarrasdf-bot token
         id: bot
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          client-id: ${{ vars.EMBARRASDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrasdf-bot-private-key }}
           permission-members: read
 
       - name: Decide whether to review
@@ -192,8 +192,8 @@ jobs:
         id: harness-token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          client-id: ${{ vars.EMBARRASDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrasdf-bot-private-key }}
           owner: embarrasdf
           repositories: harness
           permission-contents: read
@@ -283,13 +283,13 @@ jobs:
           fi
           if [ -s "$REVIEW/changes.patch" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: Get the embarrassdf-bot token
+      - name: Get the embarrasdf-bot token
         id: bot
         if: steps.changes.outputs.present == 'true'
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          client-id: ${{ vars.EMBARRASDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrasdf-bot-private-key }}
           permission-contents: write
 
       - name: Get a token for the policy
@@ -297,8 +297,8 @@ jobs:
         if: steps.changes.outputs.present == 'true'
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          client-id: ${{ vars.EMBARRASDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrasdf-bot-private-key }}
           owner: embarrasdf
           repositories: harness
           permission-contents: read

@@ -9,7 +9,7 @@ from decide import MARKERS, ApiError, Skip, decide, parse_command  # noqa: E402
 ALEX = {"login": "alex", "type": "User"}
 MALLORY = {"login": "mallory", "type": "User"}
 RENOVATE = {"login": "renovate[bot]", "type": "Bot"}
-BOT = {"login": "embarrassdf-bot[bot]", "type": "Bot"}
+BOT = {"login": "embarrasdf-bot[bot]", "type": "Bot"}
 REPO = "embarrasdf/palette"
 
 
@@ -90,7 +90,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual("dependencies", first["kind"])
         body = f"{MARKERS['dependencies']}\n<!-- fingerprint: {first['fingerprint']} -->"
         comments = [{"user": BOT, "body": body}]
-        # A fix the review committed starts CI as embarrassdf-bot, with the same dependency files.
+        # A fix the review committed starts CI as embarrasdf-bot, with the same dependency files.
         self.assert_skips("these dependency files", author=RENOVATE, sender=BOT, files=[lockfile("1")],
                           comments=comments)
         run(author=RENOVATE, files=[lockfile("2")], comments=comments)

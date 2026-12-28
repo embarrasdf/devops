@@ -11,10 +11,10 @@ inputs:
     description: Name of the CI workflow whose results the review reads.
     default: CI
   bot-token:
-    description: The embarrassdf-bot App's token, with Members read, to check who's in the organization.
+    description: The embarrasdf-bot App's token, with Members read, to check who's in the organization.
     required: true
   bot-login:
-    description: The App's bot user, such as embarrassdf-bot[bot].
+    description: The App's bot user, such as embarrasdf-bot[bot].
     required: true
 
 outputs:

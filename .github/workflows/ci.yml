@@ -36,12 +36,12 @@
 #
 # In a repo with embarrasdf.dependencyLocking=true in its gradle.properties (see gradle-plugins),
 # the Dependency Locks job rewrites the lockfiles; elsewhere it stops after reading that file. On a
-# same-repo pull request, changed lockfiles are committed by the embarrassdf-bot GitHub App, so CI
-# runs again on the new commit. That needs the App's client ID in the EMBARRASSDF_BOT_CLIENT_ID
+# same-repo pull request, changed lockfiles are committed by the embarrasdf-bot GitHub App, so CI
+# runs again on the new commit. That needs the App's client ID in the EMBARRASDF_BOT_CLIENT_ID
 # variable, and its key passed by the caller:
 #
 #       secrets:
-#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#         embarrasdf-bot-private-key: ${{ secrets.EMBARRASDF_BOT_PRIVATE_KEY }}
 #
 # Elsewhere, or without the App, a change fails the job. When the lockfiles are current, the job
 # comments with what moved against the base branch and uploads the dependency-report artifact.
@@ -88,8 +88,8 @@ on:
         type: string
         default: ''
     secrets:
-      embarrassdf-bot-private-key:
-        description: Private key of the embarrassdf-bot GitHub App, which commits lockfiles.
+      embarrasdf-bot-private-key:
+        description: Private key of the embarrasdf-bot GitHub App, which commits lockfiles.
         required: false
     outputs:
       dependency-changes:
@@ -258,7 +258,7 @@ jobs:
       changes: ${{ steps.locks.outputs.changes }}
     env:
       # Secrets can't be read in a step's if, so this says whether the caller passed the key.
-      HAS_BOT_KEY: ${{ secrets.embarrassdf-bot-private-key != '' }}
+      HAS_BOT_KEY: ${{ secrets.embarrasdf-bot-private-key != '' }}
     steps:
       # Before the build is set up, so repos that don't lock dependencies spend only seconds here.
       - name: Check whether the repo locks dependencies
@@ -282,7 +282,7 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Get the embarrassdf-bot token
+      - name: Get the embarrasdf-bot token
         id: bot
         # Only for pull requests from this repo, whose callers pass the App's key: fork pull
         # requests get no secrets.
@@ -290,11 +290,11 @@ jobs:
           steps.enabled.outputs.enabled == 'true' &&
           github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          vars.EMBARRASSDF_BOT_CLIENT_ID != '' && env.HAS_BOT_KEY == 'true'
+          vars.EMBARRASDF_BOT_CLIENT_ID != '' && env.HAS_BOT_KEY == 'true'
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          client-id: ${{ vars.EMBARRASDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrasdf-bot-private-key }}
           permission-contents: write
 
       - name: Set up the build
