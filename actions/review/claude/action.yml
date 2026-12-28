@@ -80,6 +80,18 @@ runs:
           if git cat-file -e "$BASE_SHA:$path" 2>/dev/null; then git checkout "$BASE_SHA" -- "$path"; fi
         done
 
+    - name: Install the sandbox
+      shell: bash
+      run: |
+        # With the environment scrub below, Claude's commands only run in this sandbox. The Claude
+        # action installs it only for reviews started by people without write access.
+        sudo apt-get update -qq
+        sudo apt-get install -qq -y --no-install-recommends -o Acquire::Retries=3 bubblewrap socat
+        # Ubuntu's AppArmor stops the sandbox from creating user namespaces.
+        if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+
     - name: Review
       uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
       env:
