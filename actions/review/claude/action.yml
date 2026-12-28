@@ -58,6 +58,15 @@ runs:
           echo "::error::Set the ANTHROPIC_ORGANIZATION_ID and ANTHROPIC_FEDERATION_RULE_ID variables. The devops README has the steps."
           exit 1
         fi
+        # A wrong ID only fails later, as an unexplained error from Claude.
+        if ! [[ "$ORGANIZATION" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
+          echo "::error::ANTHROPIC_ORGANIZATION_ID isn't an organization ID, which is a UUID. A workspace ID starts with wrkspc_."
+          exit 1
+        fi
+        if [[ "$RULE" != fdrl_* ]]; then
+          echo "::error::ANTHROPIC_FEDERATION_RULE_ID isn't a federation rule ID, which starts with fdrl_."
+          exit 1
+        fi
 
     - name: Use the base branch's Claude configuration
       shell: bash
@@ -91,6 +100,11 @@ runs:
           --plugin-dir .review/harness/ci/review/claude
           --allowedTools "Read,Grep,Glob,Edit,MultiEdit,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git grep:*),Bash(git ls-files:*)${{ inputs.web == 'true' && ',WebFetch,WebSearch' || '' }}"
           ${{ inputs.web != 'true' && '--disallowedTools "WebFetch,WebSearch"' || '' }}
+
+    - name: Say why Claude couldn't start
+      if: failure()
+      shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/explain_failure.py"
 
     - name: Put the pull request's Claude configuration back
       if: always()

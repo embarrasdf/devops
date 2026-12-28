@@ -195,16 +195,20 @@ For Claude:
    create a workspace for the reviews with a monthly spend limit. Then choose
    **Connect workload**, **GitHub Actions**, and create a service account in that
    workspace and a federation rule that matches:
-   - subject prefix `repo:embarrasdf/`
+   - subject prefix `repo:embarrasdf*`, with no slash: repos created since July
+     2026 have `repo:embarrasdf@<id>/` there instead of `repo:embarrasdf/`. The
+     claims below are what limit the rule to this organization
+   - any event, since reviews start from pull requests and comments
    - audience `https://api.anthropic.com`
    - claim `repository_owner_id`: `291523596`, which a renamed or new
      organization can't take over
    - claim `job_workflow_ref`:
      `embarrasdf/devops/.github/workflows/review.yml@refs/heads/main`. Without
      this one, any workflow in any of the repos could use the account.
-2. Add the `ANTHROPIC_ORGANIZATION_ID` and `ANTHROPIC_FEDERATION_RULE_ID`
-   variables, and `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one
-   workspace. Reviews are billed to that workspace through the API, not to a
+2. Add the `ANTHROPIC_ORGANIZATION_ID` (a UUID, from the Console's
+   [organization settings](https://platform.claude.com/settings/organization))
+   and `ANTHROPIC_FEDERATION_RULE_ID` (`fdrl_...`) variables, and
+   `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one workspace. Reviews are billed to that workspace through the API, not to a
    Claude subscription.
 
 Then add the two calls from `review.yml`'s header to a repo, and set
