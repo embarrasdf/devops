@@ -151,7 +151,7 @@ Code-specific layer, keeping `cloud/setup.sh` and `toolchain/` agent-agnostic:
 ## Pull request reviews
 
 [`review.yml`](.github/workflows/review.yml) has a coding agent review pull
-requests, comment on them, and commit small fixes. Its header has the calls,
+requests, comment on them, and commit small fixes. Its header has the workflow to add,
 who can start a review, and when one runs. In short, a person's pull request is
 reviewed once, when it's ready and CI has finished, and Renovate's whenever its
 Gradle dependency changes do. Commenting `/review` or `/dependency-review`,
@@ -198,7 +198,7 @@ For Claude:
    - subject prefix `repo:embarrasdf*`, with no slash: repos created since July
      2026 have `repo:embarrasdf@<id>/` there instead of `repo:embarrasdf/`. The
      claims below are what limit the rule to this organization
-   - any event, since reviews start from pull requests and comments
+   - any event, since reviews start from CI runs, pull requests and comments
    - audience `https://api.anthropic.com`
    - claim `repository_owner_id`: `291523596`, which a renamed or new
      organization can't take over
@@ -211,7 +211,7 @@ For Claude:
    `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one workspace. Reviews are billed to that workspace through the API, not to a
    Claude subscription.
 
-Then add the two calls from `review.yml`'s header to a repo, and set
+Then add the workflow from `review.yml`'s header to a repo, and set
 `REVIEW_AGENT` to `claude`. Reviews are off wherever it's empty.
 
 Any workflow in a repo that can read the App's key can use it, including one on

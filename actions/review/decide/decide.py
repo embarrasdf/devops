@@ -66,6 +66,12 @@ def is_authorized(github, bot_github, event, user):
 
 def read_event(event_name, event):
     """The pull request's number, who started the review, and their command if it was a comment."""
+    if event_name == "workflow_run":
+        # GitHub lists only this repository's open pull requests, so none for a fork's run.
+        pull_requests = event["workflow_run"]["pull_requests"]
+        if not pull_requests:
+            raise Skip("the CI run isn't for an open pull request from this repository")
+        return pull_requests[0]["number"], event["workflow_run"]["triggering_actor"], None
     if event_name == "pull_request":
         return event["pull_request"]["number"], event["sender"], None
     if event_name == "issue_comment":
@@ -88,11 +94,11 @@ def find_ci_run(github, repo, sha, ci_workflow, command):
         if not run:
             raise Skip(f"{ci_workflow} didn't run on {sha}")
         if run["status"] != "completed":
-            raise Skip(f"{ci_workflow} is still running, and its review job covers this")
+            raise Skip(f"{ci_workflow} is still running, and a review follows it")
     return str(run["id"]) if run else ""
 
 
-def decide(github, bot_github, event_name, event, run_id, after_ci, ci_workflow, bot_login):
+def decide(github, bot_github, event_name, event, ci_workflow, bot_login):
     """The outputs of a review to do. Raises Skip when there's none."""
     number, requester, command = read_event(event_name, event)
     repo = event["repository"]["full_name"]
@@ -113,11 +119,13 @@ def decide(github, bot_github, event_name, event, run_id, after_ci, ci_workflow,
     if not trusted_bot and not is_authorized(github, bot_github, event, requester):
         raise Skip(f"{requester['login']} isn't authorized")
 
-    # A job after CI reads that run's results. Otherwise, find CI's latest run on the commit.
-    if after_ci:
-        if event.get("pull_request", {}).get("head", {}).get("sha") != sha:
-            raise Skip(f"#{number} has new commits since this run started")
-        ci_run_id = run_id
+    if event_name == "workflow_run":
+        ci_run = event["workflow_run"]
+        if ci_run["head_repository"]["full_name"] != repo:
+            raise Skip("the CI run is from a fork")
+        if ci_run["head_sha"] != sha:
+            raise Skip(f"#{number} has new commits since that CI run started")
+        ci_run_id = str(ci_run["id"])
     else:
         ci_run_id = find_ci_run(github, repo, sha, ci_workflow, command)
 
@@ -164,8 +172,6 @@ def main():
             bot_github=GitHub(env["BOT_TOKEN"]),
             event_name=env["GITHUB_EVENT_NAME"],
             event=json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")),
-            run_id=env["GITHUB_RUN_ID"],
-            after_ci=env["AFTER_CI"] == "true",
             ci_workflow=env["CI_WORKFLOW"],
             bot_login=env["BOT_LOGIN"],
         )

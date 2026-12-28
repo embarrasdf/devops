@@ -31,7 +31,7 @@ class FakeGitHub:
 
 
 def run(author=ALEX, sender=None, draft=False, state="open", head_repo=REPO, head_sha="abc", files=None,
-        comments=(), runs=(), comment=None, after_ci=None, membership="active", permission="write"):
+        comments=(), runs=(), comment=None, ready=False, ci_repo=REPO, membership="active", permission="write"):
     sender = sender or author
     github = FakeGitHub({
         f"/repos/{REPO}/pulls/7": {
@@ -47,15 +47,21 @@ def run(author=ALEX, sender=None, draft=False, state="open", head_repo=REPO, hea
     if comment:
         event.update(issue={"number": 7, "pull_request": {}}, comment={"body": comment, "user": sender})
         event["issue"]["pull_request"] = {"url": "x"}
+        event_name = "issue_comment"
+    elif ready:
+        event.update(pull_request={"number": 7}, sender=sender)
+        event_name = "pull_request"
     else:
-        event.update(pull_request={"number": 7, "head": {"sha": "abc"}}, sender=sender)
+        event["workflow_run"] = {
+            "id": 99, "head_sha": "abc", "head_repository": {"full_name": ci_repo},
+            "pull_requests": [{"number": 7}] if state == "open" else [], "triggering_actor": sender,
+        }
+        event_name = "workflow_run"
     return decide(
         github=github,
         bot_github=FakeGitHub({"/orgs/embarrasdf/memberships/alex": {"state": membership}}),
-        event_name="issue_comment" if comment else "pull_request",
+        event_name=event_name,
         event=event,
-        run_id="99",
-        after_ci=not comment if after_ci is None else after_ci,
         ci_workflow="CI",
         bot_login=BOT["login"],
     )
@@ -109,7 +115,9 @@ class DecideTest(unittest.TestCase):
         self.assert_skips("mallory isn't authorized", comment="/review", sender=MALLORY)
         self.assert_skips("fork", head_repo="mallory/palette")
         self.assert_skips("fork", head_repo=None)
-        self.assert_skips("closed", state="closed")
+        self.assert_skips("CI run is from a fork", ci_repo="mallory/palette")
+        self.assert_skips("isn't for an open pull request", state="closed")
+        self.assert_skips("closed", state="closed", comment="/review")
         self.assert_skips("new commits", head_sha="newer")
         self.assert_skips("not a review command", comment="hello")
 
@@ -121,10 +129,10 @@ class DecideTest(unittest.TestCase):
         def ci(status, conclusion):
             return [{"id": 5, "name": "CI", "status": status, "conclusion": conclusion}]
 
-        self.assert_skips("didn't run", after_ci=False)
-        self.assert_skips("still running", after_ci=False, runs=ci("in_progress", None))
-        self.assert_skips("didn't run", after_ci=False, runs=ci("completed", "cancelled"))
-        self.assertEqual("5", run(after_ci=False, runs=ci("completed", "failure"))["ci-run-id"])
+        self.assert_skips("didn't run", ready=True)
+        self.assert_skips("still running", ready=True, runs=ci("in_progress", None))
+        self.assert_skips("didn't run", ready=True, runs=ci("completed", "cancelled"))
+        self.assertEqual("5", run(ready=True, runs=ci("completed", "failure"))["ci-run-id"])
 
 
 if __name__ == "__main__":
