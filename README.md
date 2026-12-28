@@ -16,6 +16,7 @@ each shows the call.
 | [`firebase-distribute.yml`](.github/workflows/firebase-distribute.yml) | Firebase App Distribution of one app |
 | [`firebase-test-lab.yml`](.github/workflows/firebase-test-lab.yml) | Instrumented tests, benchmarks, baseline profiles |
 | [`format.yml`](.github/workflows/format.yml) | Formatting on its own |
+| [`review.yml`](.github/workflows/review.yml) | A coding agent's review of a pull request, described [below](#pull-request-reviews) |
 
 Every job starts with [`actions/gradle-setup`](actions/gradle-setup), which
 checks out the repo and sets up the JDK from `toolchain/versions.env`, Gradle
@@ -120,6 +121,72 @@ Code-specific layer, keeping `cloud/setup.sh` and `toolchain/` agent-agnostic:
   idempotent `SessionStart` hook that sources the shell profile into
   `CLAUDE_ENV_FILE`.
 
+## Pull request reviews
+
+[`review.yml`](.github/workflows/review.yml) has a coding agent review pull
+requests, comment on them, and commit small fixes. Its header has the calls,
+who can start a review, and when one runs. In short, a person's pull request is
+reviewed once, when it's ready and CI has finished, and Renovate's whenever its
+Gradle dependency changes do. Commenting `/review` or `/dependency-review`,
+optionally with a request, starts another.
+
+The agent is the `REVIEW_AGENT` variable. What depends on it is kept apart:
+
+| | Any agent | Claude only |
+| --- | --- | --- |
+| Here | `review.yml`, `actions/review/decide`, `prepare` and `publish` | [`actions/review/claude`](actions/review/claude) |
+| embarrasdf/harness | `ci/review`: instructions, and the policy on what may change | `ci/review/claude`: a hook that applies the policy as Claude works |
+
+The agent only reads and writes files, so deciding, committing and commenting
+work the same for each. To add one, write an adapter beside
+`actions/review/claude` that takes the prompt in `.review/prompt.md`, and a step
+for it in `review.yml`.
+
+What limits a review:
+
+- The job that runs the agent can't write to GitHub and runs no build. It gets
+  the web only for dependency reviews.
+- The policy allows changes to code under `src/`, up to 20 files and 300 lines.
+  A separate job, without the agent, checks the changes against it before
+  committing them.
+- Reviews never approve a pull request or block it.
+- One review stops at $5 by default (`max-cost-usd`).
+
+### Setup
+
+Once per owner, for any agent:
+
+1. Give the embarrassdf-bot GitHub App the repository permission Contents (read
+   and write) and the organization permission Members (read). Leave Workflows
+   off. Install it on the repos to review and on embarrasdf/harness.
+2. Add its client ID as the `EMBARRASSDF_BOT_CLIENT_ID` variable, and its private
+   key as the `EMBARRASSDF_BOT_PRIVATE_KEY` secret, limited to those repos.
+
+For Claude:
+
+1. In the [Claude Console](https://platform.claude.com/keys/workload-identity),
+   create a workspace for the reviews with a monthly spend limit. Then choose
+   **Connect workload**, **GitHub Actions**, and create a service account in that
+   workspace and a federation rule that matches:
+   - subject prefix `repo:embarrasdf/`
+   - audience `https://api.anthropic.com`
+   - claim `repository_owner_id`: `291523596`, which a renamed or new
+     organization can't take over
+   - claim `job_workflow_ref`:
+     `embarrasdf/devops/.github/workflows/review.yml@refs/heads/main`. Without
+     this one, any workflow in any of the repos could use the account.
+2. Add the `ANTHROPIC_ORGANIZATION_ID` and `ANTHROPIC_FEDERATION_RULE_ID`
+   variables, and `ANTHROPIC_WORKSPACE_ID` if the rule covers more than one
+   workspace. Reviews are billed to that workspace through the API, not to a
+   Claude subscription.
+
+Then add the two calls from `review.yml`'s header to a repo, and set
+`REVIEW_AGENT` to `claude`. Reviews are off wherever it's empty.
+
+Any workflow in a repo that can read the App's key can use it, including one on
+a branch. Before anyone else gets write access to such a repo, move the key to an
+environment limited to the default branch.
+
 ## Files
 
 ```
@@ -139,9 +206,13 @@ actions/commit/             commits from CI jobs, rebasing onto concurrent pushe
 actions/workspace-image/    builds and pushes a workspace image
   Dockerfile, warm.sh
 actions/clone-repos/        clones a workspace list side by side
+actions/dependency-report/  reports what moved in the lockfiles, without running Gradle
+actions/review/             pull request reviews
+  decide/, prepare/, publish/   the same for any agent
+  claude/                       runs Claude Code
 .github/workflows/
   ci.yml, publish.yml, build-apps.yml, deploy-pages.yml, firebase-distribute.yml,
-  firebase-test-lab.yml, format.yml
+  firebase-test-lab.yml, format.yml, review.yml
                             reusable: CI for the repos
   build-toolchain.yml       builds kmp-toolchain
   workspace-image.yml       reusable: workspace repos call this to build their image

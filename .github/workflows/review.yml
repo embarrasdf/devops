@@ -1,0 +1,396 @@
+# Reusable workflow: a coding agent reviews a pull request, comments on it, and fixes what it safely
+# can. The agent is a setting, and everything outside actions/review/<agent>/ works the same for any.
+#
+# A repo calls it from two places. Its CI workflow runs it on pull requests, in a job after CI's
+# others, so the review sees their results:
+#
+#   jobs:
+#     ci:
+#       ...
+#     review:
+#       name: Review
+#       needs: ci
+#       if: >
+#         !cancelled() && vars.REVIEW_AGENT != '' && github.event_name == 'pull_request' &&
+#         github.event.pull_request.head.repo.full_name == github.repository &&
+#         needs.ci.outputs.dependency-locks-committed != 'true'
+#       uses: embarrasdf/devops/.github/workflows/review.yml@main
+#       permissions: { contents: read, pull-requests: write, actions: read, id-token: write }
+#       with:
+#         after-ci: true
+#       secrets:
+#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#
+# And a workflow of its own runs it when a draft is marked ready, and on comments:
+#
+#   name: Review
+#   on:
+#     pull_request:
+#       types: [ready_for_review]
+#     issue_comment:
+#       types: [created]
+#   jobs:
+#     review:
+#       name: Review
+#       if: >
+#         vars.REVIEW_AGENT != '' &&
+#         (github.event_name == 'pull_request' ||
+#         (github.event.issue.pull_request && (startsWith(github.event.comment.body, '/review') ||
+#         startsWith(github.event.comment.body, '/dependency-review'))))
+#       uses: embarrasdf/devops/.github/workflows/review.yml@main
+#       permissions: { contents: read, pull-requests: write, actions: read, id-token: write }
+#       secrets:
+#         embarrassdf-bot-private-key: ${{ secrets.EMBARRASSDF_BOT_PRIVATE_KEY }}
+#
+# Kinds of review:
+# - code: a person's pull request. Reviewed once, when it's first ready and CI has finished.
+# - dependencies: Renovate's, when Gradle dependency files change. Reviewed again when they change
+#   again.
+# The comments /review and /dependency-review start another review at any time, optionally with a
+# request after them, such as "/review check the locking in Cache.kt". /dependency-review also gives a
+# person's pull request the dependencies kind.
+#
+# Who can start one: only pull requests from the repo itself, opened by Renovate or an authorized
+# person, and started by an authorized person, Renovate or embarrassdf-bot. On an organization's repo,
+# authorized means an active member with write access; on a personal repo, its owner. Drafts wait
+# until they're ready, unless someone comments.
+#
+# Three jobs, each with only what it needs:
+# - Decide: the checks above. No agent.
+# - Review: the agent. It reads the pull request from .review/ and the checkout, edits code, and
+#   writes its review to files. It has no write access to GitHub, runs no build, and gets the web
+#   only for dependency reviews.
+# - Publish: no agent. It checks the agent's code changes against the policy in embarrasdf/harness's
+#   ci/review, commits them to the pull request branch with embarrassdf-bot's token so CI runs on
+#   them, and posts the comments. Changes that break the policy aren't committed, and the comment
+#   says why. Reviews never approve a pull request or block it.
+#
+# Settings, described in the devops README:
+# - REVIEW_AGENT variable: the agent to use. Only claude for now. Reviews are off while it's empty.
+# - REVIEW_MODEL variable: that agent's model. Optional.
+# - EMBARRASSDF_BOT_CLIENT_ID variable and the App's private key.
+# - What the agent's own adapter needs. For claude, the ANTHROPIC_* variables below.
+
+name: Review
+
+on:
+  workflow_call:
+    inputs:
+      after-ci:
+        description: The call is a job after CI in the same run.
+        type: boolean
+        default: false
+      ci-workflow:
+        description: Name of the CI workflow whose results a review outside CI reads.
+        type: string
+        default: CI
+      max-cost-usd:
+        description: The most one review may cost, for agents that can stop at a limit.
+        type: string
+        default: '5'
+      harness-ref:
+        description: Ref of embarrasdf/harness to take the instructions and policy from.
+        type: string
+        default: main
+    secrets:
+      embarrassdf-bot-private-key:
+        description: Private key of the embarrassdf-bot GitHub App.
+        required: true
+
+jobs:
+  decide:
+    name: Decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      pr: ${{ steps.decide.outputs.pr }}
+      kind: ${{ steps.decide.outputs.kind }}
+      marker: ${{ steps.decide.outputs.marker }}
+      head-sha: ${{ steps.decide.outputs.head-sha }}
+      head-ref: ${{ steps.decide.outputs.head-ref }}
+      base-sha: ${{ steps.decide.outputs.base-sha }}
+      ci-run-id: ${{ steps.decide.outputs.ci-run-id }}
+      fingerprint: ${{ steps.decide.outputs.fingerprint }}
+      request: ${{ steps.decide.outputs.request }}
+      bot-login: ${{ steps.bot.outputs.app-slug }}[bot]
+    steps:
+      - name: Get the embarrassdf-bot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          permission-members: read
+
+      - name: Decide whether to review
+        id: decide
+        uses: embarrasdf/devops/actions/review/decide@main
+        with:
+          after-ci: ${{ inputs.after-ci }}
+          ci-workflow: ${{ inputs.ci-workflow }}
+          bot-token: ${{ steps.bot.outputs.token }}
+          bot-login: ${{ steps.bot.outputs.app-slug }}[bot]
+
+  review:
+    name: Review
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: review-${{ github.repository }}-${{ needs.decide.outputs.pr }}-${{ needs.decide.outputs.kind }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      # For agents that authenticate with workload identity federation.
+      id-token: write
+    outputs:
+      agent-name: ${{ steps.claude.outputs.name }}
+      agent-email: ${{ steps.claude.outputs.email }}
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.head-sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the review
+        uses: embarrasdf/devops/actions/review/prepare@main
+        with:
+          pr: ${{ needs.decide.outputs.pr }}
+          kind: ${{ needs.decide.outputs.kind }}
+          head-sha: ${{ needs.decide.outputs.head-sha }}
+          base-sha: ${{ needs.decide.outputs.base-sha }}
+          ci-run-id: ${{ needs.decide.outputs.ci-run-id }}
+          request: ${{ needs.decide.outputs.request }}
+
+      # Only ever this run's own artifact: another run's could come from any pull request's code.
+      - name: Download what explains the dependency changes
+        id: explained
+        if: inputs.after-ci
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: dependency-report
+          path: ${{ runner.temp }}/dependency-report
+
+      - name: Add it to the report
+        if: steps.explained.outcome == 'success'
+        env:
+          INSIGHT: ${{ runner.temp }}/dependency-report/insight
+        run: if [ -d "$INSIGHT" ]; then cp -r "$INSIGHT" .review/report/insight; fi
+
+      - name: Get a token for the harness
+        id: harness-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          owner: embarrasdf
+          repositories: harness
+          permission-contents: read
+
+      - name: Check out the instructions and policy
+        uses: actions/checkout@v7
+        with:
+          repository: embarrasdf/harness
+          ref: ${{ inputs.harness-ref }}
+          token: ${{ steps.harness-token.outputs.token }}
+          path: .review/harness
+          persist-credentials: false
+
+      - name: Check the agent
+        if: vars.REVIEW_AGENT != 'claude'
+        env:
+          AGENT: ${{ vars.REVIEW_AGENT }}
+        run: |
+          echo "::error::REVIEW_AGENT is \"$AGENT\", which has no adapter in actions/review/."
+          exit 1
+
+      # One step per agent, each with an adapter that takes .review/prompt.md, leaves its files in
+      # .review/ and its code changes in the checkout, and outputs the name and email it goes by.
+      - name: Review with Claude
+        id: claude
+        if: vars.REVIEW_AGENT == 'claude'
+        uses: embarrasdf/devops/actions/review/claude@main
+        with:
+          organization-id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          federation-rule-id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          workspace-id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          service-account-id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          model: ${{ vars.REVIEW_MODEL }}
+          max-cost-usd: ${{ inputs.max-cost-usd }}
+          web: ${{ needs.decide.outputs.kind == 'dependencies' }}
+          allowed-bots: renovate[bot],${{ needs.decide.outputs.bot-login }}
+          base-sha: ${{ needs.decide.outputs.base-sha }}
+          github-token: ${{ github.token }}
+
+      - name: Save the changes as a patch
+        run: |
+          git add -A
+          git diff --cached --binary "$HEAD_SHA" > .review/changes.patch
+          git diff --cached --stat "$HEAD_SHA"
+        env:
+          HEAD_SHA: ${{ needs.decide.outputs.head-sha }}
+
+      - name: Upload the review
+        uses: actions/upload-artifact@v7
+        with:
+          name: review-${{ needs.decide.outputs.kind }}
+          path: |
+            .review/review.md
+            .review/findings.json
+            .review/changes.patch
+          if-no-files-found: error
+          # The files are under a dot folder, which uploads leave out by default.
+          include-hidden-files: true
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [decide, review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: review-publish-${{ github.repository }}-${{ needs.decide.outputs.pr }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download the review
+        uses: actions/download-artifact@v8
+        with:
+          name: review-${{ needs.decide.outputs.kind }}
+          path: ${{ runner.temp }}/review
+
+      - name: Check for credentials and changes
+        id: changes
+        env:
+          REVIEW: ${{ runner.temp }}/review
+        run: |
+          # Never post anything that looks like a credential, whatever the review says.
+          if grep -rqE 'sk-ant-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$REVIEW"; then
+            echo "::error::The review or its changes contain something that looks like a credential, so nothing was posted."
+            exit 1
+          fi
+          if [ -s "$REVIEW/changes.patch" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Get the embarrassdf-bot token
+        id: bot
+        if: steps.changes.outputs.present == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          permission-contents: write
+
+      - name: Get a token for the policy
+        id: harness-token
+        if: steps.changes.outputs.present == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.EMBARRASSDF_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.embarrassdf-bot-private-key }}
+          owner: embarrasdf
+          repositories: harness
+          permission-contents: read
+
+      - name: Check out the pull request branch
+        if: steps.changes.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.head-ref }}
+          path: branch
+          # Pushes with the App's token start CI on the commit; the workflow's token's wouldn't.
+          token: ${{ steps.bot.outputs.token }}
+
+      - name: Check out the policy
+        if: steps.changes.outputs.present == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: embarrasdf/harness
+          ref: ${{ inputs.harness-ref }}
+          token: ${{ steps.harness-token.outputs.token }}
+          path: harness
+          persist-credentials: false
+
+      - name: Commit the changes
+        id: commit
+        if: steps.changes.outputs.present == 'true'
+        working-directory: branch
+        env:
+          PATCH: ${{ runner.temp }}/review/changes.patch
+          BRANCH: ${{ needs.decide.outputs.head-ref }}
+          REVIEWED_SHA: ${{ needs.decide.outputs.head-sha }}
+          AGENT_NAME: ${{ needs.review.outputs.agent-name }}
+          AGENT_EMAIL: ${{ needs.review.outputs.agent-email }}
+          APP_SLUG: ${{ steps.bot.outputs.app-slug }}
+          TOKEN: ${{ steps.bot.outputs.token }}
+          API_URL: ${{ github.api_url }}
+        run: |
+          problems="$RUNNER_TEMP/problems.txt"
+          echo "problems=$problems" >> "$GITHUB_OUTPUT"
+
+          if ! git apply --index --binary "$PATCH" 2> "$problems"; then
+            echo "outcome=conflict" >> "$GITHUB_OUTPUT"
+            echo "The changes no longer apply to $BRANCH, which moved on since the review." >> "$problems"
+            exit 0
+          fi
+          if ! python3 -I ../harness/ci/review/policy.py check . > "$problems"; then
+            echo "outcome=refused" >> "$GITHUB_OUTPUT"
+            cat "$problems" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The agent is the author, so Renovate treats the branch as changed by someone else and
+          # stops rewriting it. The App that pushes the commit is the committer.
+          id="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$API_URL/users/${APP_SLUG}%5Bbot%5D" \
+            | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["id"])')"
+          git -c user.name="${APP_SLUG}[bot]" -c user.email="${id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit --author="$AGENT_NAME <$AGENT_EMAIL>" \
+            -m "Fix findings from the pull request review" \
+            -m "From the review of ${REVIEWED_SHA:0:7}; see the review comment for why."
+          echo "$BRANCH moved on while the changes were being committed." > "$problems"
+          # Pushed after the comment is posted: the push starts a CI run that may cancel this one.
+          echo "outcome=committed" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Post the review
+        id: publish
+        uses: embarrasdf/devops/actions/review/publish@main
+        with:
+          review-dir: ${{ runner.temp }}/review
+          pr: ${{ needs.decide.outputs.pr }}
+          kind: ${{ needs.decide.outputs.kind }}
+          marker: ${{ needs.decide.outputs.marker }}
+          head-sha: ${{ needs.decide.outputs.head-sha }}
+          fingerprint: ${{ needs.decide.outputs.fingerprint }}
+          agent-name: ${{ needs.review.outputs.agent-name }}
+          outcome: ${{ steps.commit.outputs.outcome }}
+          commit: ${{ steps.commit.outputs.sha }}
+          problems: ${{ steps.commit.outputs.problems }}
+
+      - name: Push the changes
+        id: push
+        if: steps.commit.outputs.outcome == 'committed'
+        continue-on-error: true
+        working-directory: branch
+        env:
+          BRANCH: ${{ needs.decide.outputs.head-ref }}
+        run: git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Say the changes weren't pushed
+        if: steps.push.outcome == 'failure'
+        uses: embarrasdf/devops/actions/pr-comment@main
+        with:
+          marker: ${{ needs.decide.outputs.marker }}
+          body-file: ${{ steps.publish.outputs.unpushed-body }}
+          pr-number: ${{ needs.decide.outputs.pr }}
