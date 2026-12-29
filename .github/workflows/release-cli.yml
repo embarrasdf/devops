@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: embarrasdf/devops/actions/check-version@main
+      - uses: embarrasdf/devops/actions/check-can-release@main
         with:
           version: ${{ inputs.version }}
 

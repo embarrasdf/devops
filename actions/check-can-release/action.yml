@@ -1,4 +1,4 @@
-name: Check a release's version
+name: Check that a version can be released
 description: >
   Fails unless the version is a plain X.Y.Z that is newer than every v* tag, and the run is on the
   default branch.
@@ -11,7 +11,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Check the version
+    - name: Require the default branch and a newer version
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
@@ -23,4 +23,4 @@ runs:
         fi
         # From the remote, so that it works without a checkout's tags.
         git ls-remote --tags origin 'v*' > "$RUNNER_TEMP/tags.txt"
-        python3 -I "$GITHUB_ACTION_PATH/check_version.py" "$VERSION" < "$RUNNER_TEMP/tags.txt"
+        python3 -I "$GITHUB_ACTION_PATH/require_newer_version.py" "$VERSION" < "$RUNNER_TEMP/tags.txt"

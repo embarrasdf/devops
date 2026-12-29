@@ -72,7 +72,7 @@ on:
 
 jobs:
   version:
-    name: Check the version
+    name: Check that it can be released
     if: inputs.version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: embarrasdf/devops/actions/check-version@main
+      - uses: embarrasdf/devops/actions/check-can-release@main
         with:
           version: ${{ inputs.version }}
 
