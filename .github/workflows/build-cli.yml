@@ -60,7 +60,7 @@ on:
         type: string
         default: ''
       macos-test-tasks:
-        description: Gradle tasks to run on macOS after building there. '' runs none.
+        description: Gradle tasks to run on macOS before building there. '' runs none.
         type: string
         default: ''
       check:
@@ -103,21 +103,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Build the CLI
-        id: cli
-        uses: embarrasdf/devops/actions/build-cli@claude/project-thread-8henib
+      - name: Set up the build
+        uses: embarrasdf/devops/actions/gradle-setup@main
         with:
-          cli-dir: ${{ inputs.cli-dir }}
-          cli-name: ${{ inputs.cli-name }}
-          targets: ${{ matrix.targets }}
+          add-job-summary-as-pr-comment: never
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cli-${{ matrix.os }}
-          path: ${{ steps.cli.outputs.archives-dir }}
-          if-no-files-found: error
-
-      # With the Gradle build that the CLI's action set up.
       - name: Test
         if: matrix.os == 'macOS' && inputs.macos-test-tasks != ''
         env:
@@ -133,6 +123,20 @@ jobs:
         with:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/'
+
+      - name: Build the CLI
+        id: cli
+        uses: embarrasdf/devops/actions/build-cli@claude/project-thread-8henib
+        with:
+          cli-dir: ${{ inputs.cli-dir }}
+          cli-name: ${{ inputs.cli-name }}
+          targets: ${{ matrix.targets }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.os }}
+          path: ${{ steps.cli.outputs.archives-dir }}
+          if-no-files-found: error
 
   check:
     name: Check on ${{ matrix.platform }}

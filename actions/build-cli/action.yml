@@ -1,7 +1,7 @@
 name: Build a Kotlin/Native CLI
 description: >
-  Checks out the repo, sets up its Gradle build, builds release executables of a CLI, and packs each
-  into <cli-name>-<platform>.tar.gz. Later steps in the job can run ./gradlew too.
+  Builds release executables of a CLI and packs each into <cli-name>-<platform>.tar.gz. Run
+  gradle-setup first.
 
 inputs:
   cli-dir:
@@ -26,11 +26,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Set up the build
-      uses: embarrasdf/devops/actions/gradle-setup@main
-      with:
-        add-job-summary-as-pr-comment: never
-
     - name: Build the CLI
       id: build
       shell: bash
