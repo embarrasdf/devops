@@ -71,8 +71,7 @@ else. To set up the App, once per owner:
    (read-only). Install it on embarrasdf/harness only.
 2. Add its client ID as the `HARNESS_READER_CLIENT_ID` variable and its private
    key as the `HARNESS_READER_PRIVATE_KEY` secret, for the repos that run the
-   check. Organization-level ones don't reach private repos on GitHub's Free
-   plan, so there each private repo needs its own.
+   check.
 
 ## Build images
 
