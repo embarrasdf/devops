@@ -126,7 +126,7 @@ jobs:
 
       - name: Build the CLI
         id: cli
-        uses: embarrasdf/devops/actions/build-cli@claude/project-thread-8henib
+        uses: embarrasdf/devops/actions/build-cli@main
         with:
           cli-dir: ${{ inputs.cli-dir }}
           cli-name: ${{ inputs.cli-name }}
