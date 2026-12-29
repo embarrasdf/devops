@@ -3,18 +3,18 @@
 #
 # Call it from a repo that extends the harness like this:
 #
-#   name: Harness
+#   name: Validate harness
 #   on:
 #     pull_request:
 #     push:
 #       branches: [main]
 #   jobs:
 #     validate:
-#       name: Harness
+#       name: Validate harness
 #       if: >
 #         github.event_name != 'pull_request' ||
 #         github.event.pull_request.head.repo.full_name == github.repository
-#       uses: embarrasdf/devops/.github/workflows/harness.yml@main
+#       uses: embarrasdf/devops/.github/workflows/validate-harness.yml@main
 #       permissions: { contents: read }
 #       with:
 #         harness-version: 0.1.0
@@ -24,7 +24,7 @@
 # The condition skips forks, whose runs get no secrets and so can't read the harness, which is
 # private. The harness-reader GitHub App reads it, set up as the devops README describes.
 
-name: Harness
+name: Validate harness
 
 on:
   workflow_call:

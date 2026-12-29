@@ -18,7 +18,7 @@ each shows the call.
 | [`format.yml`](.github/workflows/format.yml) | Formatting on its own |
 | [`build-cli.yml`](.github/workflows/build-cli.yml) | A Kotlin/Native CLI, built and checked on Linux and macOS |
 | [`release-cli.yml`](.github/workflows/release-cli.yml) | A GitHub release with the CLI that `build-cli.yml` built |
-| [`harness.yml`](.github/workflows/harness.yml) | A repo's `.harness/`, checked against a release of embarrasdf/harness, described [below](#harness-checks) |
+| [`validate-harness.yml`](.github/workflows/validate-harness.yml) | A repo's `.harness/`, checked against a release of embarrasdf/harness, described [below](#harness-checks) |
 | [`review.yml`](.github/workflows/review.yml) | A coding agent's review of a pull request, described [below](#pull-request-reviews) |
 
 Every job starts with [`actions/gradle-setup`](actions/gradle-setup), which
@@ -63,7 +63,7 @@ a branch, so think about who has write access before adding a repo.
 
 ## Harness checks
 
-[`harness.yml`](.github/workflows/harness.yml) checks a repo's `.harness/`. The
+[`validate-harness.yml`](.github/workflows/validate-harness.yml) checks a repo's `.harness/`. The
 harness is private, so the check reads it as a GitHub App that can do nothing
 else. To set up the App, once per owner:
 
@@ -262,7 +262,7 @@ actions/review/             pull request reviews
 .github/workflows/
   ci.yml, publish.yml, build-apps.yml, deploy-pages.yml, firebase-distribute.yml,
   firebase-test-lab.yml, format.yml, review.yml,
-  build-cli.yml, release-cli.yml, harness.yml
+  build-cli.yml, release-cli.yml, validate-harness.yml
                             reusable: CI for the repos
   build-toolchain.yml       builds kmp-toolchain
   workspace-image.yml       reusable: workspace repos call this to build their image
