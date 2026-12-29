@@ -60,7 +60,7 @@ on:
         type: string
         default: ''
       macos-test-tasks:
-        description: Gradle tasks to run on macOS before building there. '' runs none.
+        description: Gradle tasks to run on macOS after building there. '' runs none.
         type: string
         default: ''
       check:
@@ -94,20 +94,30 @@ jobs:
         include:
           - os: Linux
             runner: ubuntu-latest
-            targets: linuxX64:linux-x64 linuxArm64:linux-arm64
+            targets: linuxX64 linuxArm64
           - os: macOS
             runner: macos-26
-            targets: macosArm64:macos-arm64
+            targets: macosArm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
-      - name: Set up the build
-        uses: embarrasdf/devops/actions/gradle-setup@main
+      - name: Build the CLI
+        id: cli
+        uses: embarrasdf/devops/actions/build-cli@claude/project-thread-8henib
         with:
-          add-job-summary-as-pr-comment: never
+          cli-dir: ${{ inputs.cli-dir }}
+          cli-name: ${{ inputs.cli-name }}
+          targets: ${{ matrix.targets }}
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.os }}
+          path: ${{ steps.cli.outputs.archives-dir }}
+          if-no-files-found: error
+
+      # With the Gradle build that the CLI's action set up.
       - name: Test
         if: matrix.os == 'macOS' && inputs.macos-test-tasks != ''
         env:
@@ -123,35 +133,6 @@ jobs:
         with:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/'
-
-      - name: Build the CLI
-        env:
-          CLI_DIR: ${{ inputs.cli-dir }}
-          CLI_NAME: ${{ inputs.cli-name }}
-          TARGETS: ${{ matrix.targets }}
-        run: |
-          tasks=()
-          for target in $TARGETS; do
-            name="${target%%:*}"
-            first="$(printf '%s' "${name:0:1}" | tr '[:lower:]' '[:upper:]')"
-            tasks+=(":${CLI_DIR//\//:}:linkReleaseExecutable$first${name:1}")
-          done
-          ./gradlew "${tasks[@]}"
-          for target in $TARGETS; do
-            directory="$RUNNER_TEMP/clis/${target#*:}"
-            mkdir -p "$directory" "$RUNNER_TEMP/archives"
-            cp "$CLI_DIR/build/bin/${target%%:*}/releaseExecutable/$CLI_NAME.kexe" \
-              "$directory/$CLI_NAME"
-            chmod 755 "$directory/$CLI_NAME"
-            tar -czf "$RUNNER_TEMP/archives/$CLI_NAME-${target#*:}.tar.gz" \
-              -C "$directory" "$CLI_NAME"
-          done
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: cli-${{ matrix.os }}
-          path: ${{ runner.temp }}/archives
-          if-no-files-found: error
 
   check:
     name: Check on ${{ matrix.platform }}

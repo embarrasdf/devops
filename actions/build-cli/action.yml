@@ -1,0 +1,44 @@
+name: Build a Kotlin/Native CLI
+description: >
+  Checks out the repo, sets up its Gradle build, builds release executables of a CLI, and packs each
+  into <cli-name>-<platform>.tar.gz. Later steps in the job can run ./gradlew too.
+
+inputs:
+  cli-dir:
+    description: Directory of the CLI's Gradle module, such as app/cli.
+    required: true
+  cli-name:
+    description: The executable's baseName in the module's build file.
+    required: true
+  targets:
+    description: >
+      Kotlin targets to build, separated by spaces, such as "linuxX64 linuxArm64". The runner has to
+      be able to build them: macOS targets need a macOS runner.
+    required: true
+
+outputs:
+  archives-dir:
+    description: >
+      Directory with the archives. The platform in their names is the target's, such as linux-x64
+      for linuxX64.
+    value: ${{ steps.build.outputs.archives-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up the build
+      uses: embarrasdf/devops/actions/gradle-setup@main
+      with:
+        add-job-summary-as-pr-comment: never
+
+    - name: Build the CLI
+      id: build
+      shell: bash
+      env:
+        ARCHIVES_DIR: ${{ runner.temp }}/cli-archives
+        CLI_DIR: ${{ inputs.cli-dir }}
+        CLI_NAME: ${{ inputs.cli-name }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        python3 -I "$GITHUB_ACTION_PATH/build_cli.py" "$CLI_DIR" "$CLI_NAME" "$TARGETS" "$ARCHIVES_DIR"
+        echo "archives-dir=$ARCHIVES_DIR" >> "$GITHUB_OUTPUT"

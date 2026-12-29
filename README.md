@@ -245,6 +245,8 @@ toolchain/
     apply.sh                  installs the toolchain and caches on a session VM
     central-mirror.init.gradle.kts   sends Maven Central traffic to Google's mirror
 actions/gradle-setup/       checkout, JDK, Gradle and CI gradle.properties for every job
+actions/build-cli/          builds a Kotlin/Native CLI and packs it into an archive per target
+actions/check-can-release/  checks a release's version and branch
 actions/app-info/           names and Gradle paths for an app folder
 actions/release-notes/      tester-facing release notes
 actions/format/             fixes and checks formatting
