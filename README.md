@@ -16,6 +16,9 @@ each shows the call.
 | [`firebase-distribute.yml`](.github/workflows/firebase-distribute.yml) | Firebase App Distribution of one app |
 | [`firebase-test-lab.yml`](.github/workflows/firebase-test-lab.yml) | Instrumented tests, benchmarks, baseline profiles |
 | [`format.yml`](.github/workflows/format.yml) | Formatting on its own |
+| [`build-cli.yml`](.github/workflows/build-cli.yml) | A Kotlin/Native CLI, built and checked on Linux and macOS |
+| [`release-cli.yml`](.github/workflows/release-cli.yml) | A GitHub release with the CLI that `build-cli.yml` built |
+| [`validate-harness.yml`](.github/workflows/validate-harness.yml) | A repo's `.harness/`, checked against a release of embarrasdf/harness, described [below](#harness-checks) |
 | [`review.yml`](.github/workflows/review.yml) | A coding agent's review of a pull request, described [below](#pull-request-reviews) |
 
 Every job starts with [`actions/gradle-setup`](actions/gradle-setup), which
@@ -57,6 +60,19 @@ To set up the App, once per owner:
 
 Any workflow in a repo that can read the App's key can use it, including one on
 a branch, so think about who has write access before adding a repo.
+
+## Harness checks
+
+[`validate-harness.yml`](.github/workflows/validate-harness.yml) checks a repo's `.harness/`. The
+harness is private, so the check reads it as a GitHub App that can do nothing
+else. To set up the App, once per owner:
+
+1. Create the harness-reader GitHub App with the repository permission Contents
+   (read-only). Install it on embarrasdf/harness only.
+2. Add its client ID as the `HARNESS_READER_CLIENT_ID` variable and its private
+   key as the `HARNESS_READER_PRIVATE_KEY` secret, for the repos that run the
+   check. Organization-level ones don't reach private repos on GitHub's Free
+   plan, so there each private repo needs its own.
 
 ## Build images
 
@@ -229,6 +245,8 @@ toolchain/
     apply.sh                  installs the toolchain and caches on a session VM
     central-mirror.init.gradle.kts   sends Maven Central traffic to Google's mirror
 actions/gradle-setup/       checkout, JDK, Gradle and CI gradle.properties for every job
+actions/build-cli/          builds a Kotlin/Native CLI and packs it into an archive per target
+actions/check-can-release/  checks a release's version and branch
 actions/app-info/           names and Gradle paths for an app folder
 actions/release-notes/      tester-facing release notes
 actions/format/             fixes and checks formatting
@@ -245,7 +263,8 @@ actions/review/             pull request reviews
   claude/                       runs Claude Code
 .github/workflows/
   ci.yml, publish.yml, build-apps.yml, deploy-pages.yml, firebase-distribute.yml,
-  firebase-test-lab.yml, format.yml, review.yml
+  firebase-test-lab.yml, format.yml, review.yml,
+  build-cli.yml, release-cli.yml, validate-harness.yml
                             reusable: CI for the repos
   build-toolchain.yml       builds kmp-toolchain
   workspace-image.yml       reusable: workspace repos call this to build their image

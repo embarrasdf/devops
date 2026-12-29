@@ -1,0 +1,32 @@
+name: Test the CLI actions
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'actions/build-cli/**'
+      - 'actions/check-can-release/**'
+      - '.github/workflows/test-cli-actions.yml'
+  pull_request:
+    paths:
+      - 'actions/build-cli/**'
+      - 'actions/check-can-release/**'
+      - '.github/workflows/test-cli-actions.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - run: python3 -m unittest discover -s actions/build-cli/tests
+
+      - run: python3 -m unittest discover -s actions/check-can-release/tests

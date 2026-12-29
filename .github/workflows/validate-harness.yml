@@ -1,0 +1,88 @@
+# Reusable workflow: checks a repo's .harness/ against one release of embarrasdf/harness: the core
+# entities at its tag, and its harness-cli. The repo doesn't need Gradle.
+#
+# Call it from a repo that extends the harness like this:
+#
+#   name: Validate harness
+#   on:
+#     pull_request:
+#     push:
+#       branches: [main]
+#   jobs:
+#     validate:
+#       name: Validate harness
+#       if: >
+#         github.event_name != 'pull_request' ||
+#         github.event.pull_request.head.repo.full_name == github.repository
+#       uses: embarrasdf/devops/.github/workflows/validate-harness.yml@main
+#       permissions: { contents: read }
+#       with:
+#         harness-version: 0.1.0
+#       secrets:
+#         harness-reader-private-key: ${{ secrets.HARNESS_READER_PRIVATE_KEY }}
+#
+# The condition skips forks, whose runs get no secrets and so can't read the harness, which is
+# private. The harness-reader GitHub App reads it, set up as the devops README describes.
+
+name: Validate harness
+
+on:
+  workflow_call:
+    inputs:
+      harness-version:
+        description: Release of embarrasdf/harness to check against, such as 0.1.0.
+        type: string
+        required: true
+    secrets:
+      harness-reader-private-key:
+        description: Private key of the harness-reader GitHub App.
+        required: true
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Side by side, because validation rejects a .harness/ inside the repo that its manifest
+      # doesn't declare.
+      - name: Check out the repo
+        uses: actions/checkout@v7
+        with:
+          path: repo
+          # Validation compares each entity's history with the base branch.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get a token for the harness
+        id: harness-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.HARNESS_READER_CLIENT_ID }}
+          private-key: ${{ secrets.harness-reader-private-key }}
+          owner: embarrasdf
+          repositories: harness
+          permission-contents: read
+
+      - name: Check out the harness
+        uses: actions/checkout@v7
+        with:
+          repository: embarrasdf/harness
+          ref: refs/tags/v${{ inputs.harness-version }}
+          token: ${{ steps.harness-token.outputs.token }}
+          path: harness
+          persist-credentials: false
+
+      - name: Download harness-cli
+        env:
+          GH_TOKEN: ${{ steps.harness-token.outputs.token }}
+          VERSION: ${{ inputs.harness-version }}
+        run: python3 harness/tools/download_harness_cli.py "$VERSION"
+
+      - name: Validate
+        working-directory: repo
+        env:
+          HARNESS_CORE_DIR: ${{ github.workspace }}/harness
+        run: ../harness/tools/harness-cli validate
