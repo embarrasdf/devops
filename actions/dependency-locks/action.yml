@@ -106,7 +106,9 @@ runs:
         # starts a CI run on the new commit.
         remote="${SERVER_URL/https:\/\//https://x-access-token:${TOKEN}@}/$REPO.git"
         # An empty value clears the extra headers checkout set, so git sends only the App token.
-        git -c "http.$SERVER_URL/.extraheader=" push "$remote" "HEAD:refs/heads/$BRANCH"
+        # --no-verify skips the Git LFS hook, which still uses the workflow's read-only token and fails
+        # in repos with LFS files. Lockfiles are never in LFS.
+        git -c "http.$SERVER_URL/.extraheader=" push --no-verify "$remote" "HEAD:refs/heads/$BRANCH"
         echo "committed=true" >> "$GITHUB_OUTPUT"
         echo "Committed the lockfiles as $name. CI runs again on the new commit." >> "$GITHUB_STEP_SUMMARY"
 
